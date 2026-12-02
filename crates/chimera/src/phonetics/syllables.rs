@@ -15,6 +15,7 @@
 use crate::anatomy::human::BodyMix;
 use super::english::js_is_space;
 use super::japanese::Japanese;
+use super::hindi::Hindi;
 use super::korean::Korean;
 use super::mandarin::{Mandarin, MandarinLexicon, Pinyin};
 use super::russian::Russian;
@@ -172,7 +173,7 @@ impl<F: Fn(&str, bool) -> Vec<Segment>> WordSource for F {
 fn is_lyric_punct(c: char) -> bool {
     // ASCII, the full-width forms Chinese and Japanese lyrics use, and the half-width ､ ｡ typed
     // with half-width katakana
-    matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\n' | '，' | '。' | '！' | '？' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}')
+    matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\n' | '，' | '。' | '！' | '？' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}' | '।' | '॥')
 }
 
 /// A language front end: claims the words written in its script and turns each into sung syllables
@@ -353,11 +354,11 @@ pub enum Lang {
 /// all read lyrics through, so a new front end can't be missing from one of them.
 pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
     match lang {
-        Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Mandarin(zh)]),
-        Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+        Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
         Lang::Fi => {
             let nfc = super::finnish::normalize_nfc(text);
-            let mut out = read_lyrics(&nfc, &[&Pinyin, &Finnish, &Korean, &Russian, &Japanese, &Mandarin(zh)]);
+            let mut out = read_lyrics(&nfc, &[&Pinyin, &Finnish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]);
             super::finnish::adjust_boundaries(&mut out);
             out
         }
