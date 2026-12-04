@@ -545,6 +545,12 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         let Some(def) = s.def.as_ref() else { continue };
         let next_vowel = i < segs.len() - 1 && segs[i + 1].vowel.is_some();
         let prev_seg = if i > 0 { Some(&segs[i - 1]) } else { None };
+        // The end of a sung phrase on a sonorant consonant: the mouth keeps the consonant's shape
+        // (and a nasal its open port) until the folds have let go of the note. Released at the
+        // consonant's end, with the voice still sounding, the mouth opened into a short vowel
+        // ("a-men-uh", "bell-uh"). A final vowel's shape already lasts through the release.
+        let held_to_the_end = i + 1 == segs.len() && o.sung == Some(true) && o.open_end != Some(true) && matches!(def.manner, Manner::Nasal | Manner::Approximant | Manner::Lateral | Manner::Tap);
+        let final_hold = if held_to_the_end { LET_GO_OPEN_AT } else { 0.0 };
         let mut add_oral = |tg: &ArticPatch, a: f64, b: f64, speed: f64, label: &str| oral_gestures_into(def, tg, a, b, speed, label, gestures);
         match def.manner {
             // a stop that closes behind another stop's closure, its articulator already placed by
@@ -555,8 +561,8 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             // its ~20 ms early release), so a short sung stop isn't pushed past its own end.
             Manner::Stop if pre_placed_behind_closure(&segs, i) => add_oral(&def.targets, t0 + js_min(PLACED_CLOSURE_DELAY, js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
             Manner::Stop => add_oral(&def.targets, t0 + js_min(stop_closure_delay(def.place, prev_seg), js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
-            Manner::Nasal => add_oral(&def.targets, t0 + js_min(nasal_closure_delay(def.place), js_max(0.0, dur - 0.03)), t1, 1.55, def.ipa),
-            Manner::Tap => add_oral(&def.targets, t0, t1, 2.8, def.ipa),
+            Manner::Nasal => add_oral(&def.targets, t0 + js_min(nasal_closure_delay(def.place), js_max(0.0, dur - 0.03)), t1 + final_hold, 1.55, def.ipa),
+            Manner::Tap => add_oral(&def.targets, t0, t1 + final_hold, 2.8, def.ipa),
             Manner::Trill => {
                 // driven trill: the articulator strikes the place and is pulled back between
                 // strikes, so the voice carries on through it. Each strike is its own short gesture
@@ -586,7 +592,7 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                     oral_gestures_into(&rel, &rel.targets, js_max(t0, split - 0.015), t1, 1.4, def.ipa, gestures);
                 }
             }
-            Manner::Fricative | Manner::Approximant | Manner::Lateral => add_oral(&def.targets, t0, t1, 1.3, def.ipa),
+            Manner::Fricative | Manner::Approximant | Manner::Lateral => add_oral(&def.targets, t0, t1 + final_hold, 1.3, def.ipa),
             Manner::Glottal | Manner::Vowel => {}
         }
         // nasality: the velum lowers in anticipation (into the preceding vowel, as in English). The
@@ -597,7 +603,7 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         // experiments 25 and 26).
         if def.nasal == Some(true) {
             let before_voiced_stop = segs.get(i + 1).and_then(|n| n.def.as_ref()).is_some_and(|d| d.manner == Manner::Stop && d.voicing == Voicing::Voiced);
-            let seal = if before_voiced_stop { t1 - 0.005 } else { t1 - 0.02 };
+            let seal = if final_hold > 0.0 { t1 + final_hold } else if before_voiced_stop { t1 - 0.005 } else { t1 - 0.02 };
             gestures.push(Gesture::new(t0 - 0.02, seal, 0.05, 0.03, 4.0, one(ArticKey::Velum, 0.45)).label("velum"));
         }
         // phonation

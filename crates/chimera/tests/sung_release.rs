@@ -187,17 +187,35 @@ fn a_short_final_note_is_let_go_and_keeps_its_level() {
 }
 
 #[test]
-fn a_short_final_note_closed_by_a_nasal_does_not_end_on_a_swell() {
-    // "a-men" with a sixteenth at 100 bpm as its last note (the vowel and [n] last about 105 ms):
-    // with the quick parting after the breath had stopped, the [n] climbed 9 dB over its last
-    // 50 ms and was then cut off. Let go, it ends about as loud as it began.
-    let notes = [SungNote { midi: 64.0, beats: 1.0, syl: Syllable { onset: vec![], ..syl("l", "ɑ", &[]) } }, SungNote { midi: 67.0, beats: 0.25, syl: Syllable { phrase_end: true, ..syl("m", "ɛ", &["n"]) } }];
-    let p = plan_song(&notes, &SongOptions { body: "male".into(), bpm: 100.0, t0: 0.3, vibrato: 0.0, ..Default::default() });
-    let_go_with_bounded_lead(&p);
-    let (x, n) = (render(&p), p.segments.last().unwrap());
-    let swell = level(&x, n.t1 - 0.01, n.t1 + 0.02) - level(&x, n.t0, n.t0 + 0.03);
-    println!("short final [n]: its end is {swell:+.1} dB against its start");
-    assert!(swell < 5.0, "the final [n] swells by {swell:.1} dB at its end");
+fn a_final_sonorant_consonant_fades_and_does_not_open_into_a_vowel() {
+    // "a-men": the [n] was released at its end with the voice still sounding, and the mouth
+    // opened into a short vowel ("a-men-uh"); on a sixteenth at 100 bpm that burst was 8 dB
+    // louder than the [n] itself. The mouth now keeps the consonant's shape, and a nasal its
+    // open port, until the folds are apart. The same for every sonorant consonant, at any length.
+    for (coda, beats) in [("n", 0.25), ("n", 1.0), ("m", 0.5), ("ŋ", 0.5), ("l", 0.5), ("ɹ", 0.5)] {
+        let notes = [SungNote { midi: 64.0, beats: 1.0, syl: Syllable { onset: vec![], ..syl("l", "ɑ", &[]) } }, SungNote { midi: 67.0, beats, syl: Syllable { phrase_end: true, ..syl("m", "ɛ", &[coda]) } }];
+        let p = plan_song(&notes, &SongOptions { body: "male".into(), bpm: 100.0, t0: 0.3, vibrato: 0.0, ..Default::default() });
+        let_go_with_bounded_lead(&p);
+        let n = p.segments.last().unwrap();
+        // in the plan: the consonant's own gesture outlasts it (by 60 ms less the lead its
+        // release has at that place), and a nasal's port by 60 ms
+        let held = labelled(&p, coda).iter().map(|g| g.t1).fold(f64::MIN, f64::max);
+        assert!(held > n.t1 + 0.03, "[{coda}] is held while the folds part: {held} against {}", n.t1);
+        if ["n", "m", "ŋ"].contains(&coda) {
+            let velum = labelled(&p, "velum").iter().map(|g| g.t1).fold(f64::MIN, f64::max);
+            assert!((velum - (n.t1 + 0.06)).abs() < 1e-9, "the port stays open until the folds are apart: {velum} against {}", n.t1);
+        }
+        // in sound: from the end of the consonant the level only falls. Each 10 ms step after it
+        // is under the consonant's own level, and 40 ms after it the sound is 12 dB down
+        let x = render(&p);
+        let body = level(&x, n.t0, n.t1 - 0.01);
+        for k in 0..6 {
+            let after = level(&x, n.t1 + 0.01 * k as f64, n.t1 + 0.01 * (k + 1) as f64);
+            println!("[{coda}] {beats} beats: {} ms after it {:+.1} dB against it", 10 * k, after - body);
+            assert!(after < body + 1.0, "{} ms after [{coda}] the sound is {:+.1} dB against it", 10 * k, after - body);
+        }
+        assert!(level(&x, n.t1 + 0.04, n.t1 + 0.07) < body - 12.0, "the sound has not faded 40 ms after [{coda}]");
+    }
 }
 
 #[test]
