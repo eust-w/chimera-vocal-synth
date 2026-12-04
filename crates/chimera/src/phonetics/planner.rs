@@ -31,11 +31,14 @@ const LET_GO_BREATH: f64 = 0.015;
 /// gesture's glottal opening in full from a weight of 2, which a strength of 6 reaches at a third
 /// of its activation, about 39 % of the way along the cosine ramp's time)
 const LET_GO_STRENGTH: f64 = 2.0;
-/// The shortest final note (its vowel and the sonorants that close it, s) the folds let go of
-/// this way. The opening starts `LET_GO_OPENING - LET_GO_OPEN_AT` (90 ms) before
-/// the phrase's end; on a shorter note it would start before the note has sounded and the whole
-/// note comes out quiet and breathy. Under twice that lead the phrase ends as it did before.
-const LET_GO_ROOM: f64 = 2.0 * (LET_GO_OPENING - LET_GO_OPEN_AT);
+/// How far before the phrase's end the opening starts: `LET_GO_OPENING - LET_GO_OPEN_AT` (90 ms),
+/// and on a short final note (its vowel and the sonorants that close it) no more than
+/// `LET_GO_SHARE` of the note. With the full lead a short note would be opened before it has
+/// sounded and come out quiet and breathy; bounded, it keeps its tone and the folds part faster,
+/// still fully apart `LET_GO_OPEN_AT` after the end. Two thirds: a 75 ms note stays within 3 dB
+/// of the note before it, and a 105 ms one ends within 2 dB of the full lead's ending.
+const LET_GO_LEAD: f64 = LET_GO_OPENING - LET_GO_OPEN_AT;
+const LET_GO_SHARE: f64 = 2.0 / 3.0;
 
 /// when a sung phrase's breath reaches full drive, after the plan start (its first segment starts at 0.06)
 const BREATH_SUNG_AT: f64 = 0.06;
@@ -703,8 +706,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     }
     let room = if from < segs.len() { end - times[from].t0 } else { 0.0 };
     // a sung phrase that ends on a vowel or sonorant is let go by the folds, with the breath still
-    // on, where the last voiced stretch is long enough to keep its tone until the opening starts
-    let let_go = sung && sonorant && !open_end && room >= LET_GO_ROOM;
+    // on; the opening leads the end by no more than a share of the last note, so a short one
+    // keeps its tone until then
+    let let_go = sung && sonorant && !open_end;
+    let lead = js_min(LET_GO_LEAD, LET_GO_SHARE * room);
     let breath_end = if let_go { end + LET_GO_BREATH } else { end };
     gestures.push(Gesture::new(o.t0 + breath_at, breath_end, 0.04, if open_end { 0.07 } else { 0.05 }, 1.0, one(ControlKey::BREATH, 1.0)).label("breath"));
     // ---- end of the breath group: the folds part as the breath stops, so a final obstruent is
@@ -716,7 +721,7 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     if !open_end {
         if let_go {
             let at = end + LET_GO_OPEN_AT;
-            gestures.push(Gesture::new(at, end + 0.1, LET_GO_OPENING, 0.06, LET_GO_STRENGTH, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
+            gestures.push(Gesture::new(at, end + 0.1, LET_GO_OPEN_AT + lead, 0.06, LET_GO_STRENGTH, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
         } else {
             let at = end + if sonorant { 0.045 } else { 0.015 };
             gestures.push(Gesture::new(at, end + 0.1, 0.03, 0.06, 6.0, one(ControlKey::ABDUCTION, 0.22)).label(EXHALE_LABEL));
