@@ -272,3 +272,76 @@ fn speech_open_ended_notes_and_obstruent_endings_plan_as_before() {
     let held = plan_utterance(&segs, &PlanOptions { body: "male".into(), f0: Some(220.0), intonation: Some(Intonation::Flat), open_end: Some(true), ..Default::default() });
     assert!(labelled(&held, EXHALE_LABEL).is_empty());
 }
+
+#[test]
+fn a_held_final_consonant_is_out_of_the_next_phrases_way() {
+    // "a-men, ee": the [n] ended 30 ms before the next phrase and was held 60 ms, so "ee" began
+    // with the port open and the tongue tip still up (upstream review of #212). The hold is now
+    // no longer than the next phrase leaves it: over 50 ms before that phrase's first sound.
+    let song = |coda: &str, gap: f64, onset: Vec<Segment>| {
+        let notes = [
+            SungNote { midi: 64.0, beats: 1.0, syl: Syllable { onset: vec![], ..syl("l", "ɑ", &[]) } },
+            SungNote { midi: 67.0, beats: gap, syl: Syllable { phrase_end: true, ..syl("m", "ɛ", &[coda]) } },
+            SungNote { midi: 67.0, beats: 1.0, syl: Syllable { phrase_end: true, onset, ..syl("l", "i", &[]) } },
+        ];
+        plan_song(&notes, &SongOptions { body: "male".into(), bpm: 100.0, t0: 0.3, vibrato: 0.0, ..Default::default() })
+    };
+    // the end of the first phrase's last consonant, the start of the next phrase's first sound,
+    // and how long the consonant's gestures (and a nasal's port) last
+    let held = |p: &Plan, coda: &str| {
+        let k = p.segments.iter().position(|s| s.ipa == "ɛ").unwrap() + 1;
+        let (end, next) = (p.segments[k].t1, p.segments[k + 1].t0);
+        let last = labelled(p, coda).iter().chain(&labelled(p, "velum")).filter(|g| g.t0 < end).map(|g| g.t1).fold(f64::MIN, f64::max);
+        (end, next, last)
+    };
+    for coda in ["n", "m", "l"] {
+        // a sixth of a beat: the consonant ends 30 ms before the next phrase, so it is not held
+        let (end, next, last) = held(&song(coda, 0.1666, vec![]), coda);
+        assert!(next - end < 0.05, "[{coda}]: the phrases are {} s apart", next - end);
+        assert!(last <= end + 1e-9, "[{coda}] is not held into the next phrase: {last} against {end}");
+        // in between, the hold grows with the gap and stays 50 ms clear of the next sound
+        let mut before = f64::MIN;
+        for step in 0..20 {
+            let (end, next, last) = held(&song(coda, 0.17 + 0.02 * step as f64, vec![]), coda);
+            assert!(last <= next - 0.05 + 1e-9 || last <= end + 1e-9, "[{coda}] lets go 50 ms before the next sound: {last} against {next}");
+            // (a consonant squeezed under 30 ms lets go a little later than it ends: 10 ms of slack)
+            assert!(last - end >= before - 0.01 && last - end - before.max(0.0) < 0.03, "[{coda}]: the hold has no step: {} after {before}", last - end);
+            before = last - end;
+        }
+        assert!(before > 0.03, "[{coda}] is held in full when the next phrase leaves it room: {before}");
+        // the next phrase's own consonant starts before its beat and counts as its first sound
+        let (end, next, last) = held(&song(coda, 0.5, vec![Segment { dur: Some(0.06), ..Segment::new("m") }]), coda);
+        assert!(next > end && next - end < 0.05, "[{coda}]: the next consonant starts {} s after it", next - end);
+        assert!(last <= end + 1e-9, "[{coda}] is not held into the next consonant: {last} against {next}");
+    }
+}
+
+#[test]
+fn two_last_notes_on_one_pitch_are_two_notes() {
+    // At 300 bpm, two vowels without a consonant on the same pitch (0.55 and 0.25 beats): by pitch
+    // alone they looked like one 145 ms note, and the folds began to part 55 ms before the last
+    // note started (upstream review of #212). `plan_song` now says where the last note starts.
+    let bare = |beats: f64, end: bool| SungNote { midi: 60.0, beats, syl: Syllable { onset: vec![], phrase_end: end, ..syl("l", "a", &[]) } };
+    let p = plan_song(&[SungNote { midi: 57.0, beats: 2.0, syl: syl("l", "a", &[]) }, bare(0.55, false), bare(0.25, true)], &SongOptions { body: "male".into(), bpm: 300.0, t0: 0.5, vibrato: 0.0, ..Default::default() });
+    let last = p.segments.last().unwrap();
+    assert!(last.t1 - last.t0 < 0.05, "the last note is short: {}", last.t1 - last.t0);
+    let_go_with_bounded_lead(&p);
+    assert!(parting_starts(&p) > last.t0 - last.t1, "the folds start to part within the last note: {:+.3} s", parting_starts(&p));
+    // the same in a melisma that repeats its pitch
+    let held = |beats: f64, end: bool| SungNote { midi: 60.0, beats, syl: Syllable { melisma: Some(true), phrase_end: end, ..syl("l", "a", &[]) } };
+    let m = plan_song(&[SungNote { midi: 60.0, beats: 2.0, syl: syl("l", "a", &[]) }, held(0.55, false), held(0.25, true)], &SongOptions { body: "male".into(), bpm: 300.0, t0: 0.5, vibrato: 0.0, ..Default::default() });
+    assert!(ending(&m).0.ramp_in < 0.06 + 0.04, "the lead is bounded by the melisma's short last note: {}", ending(&m).0.ramp_in);
+}
+
+#[test]
+fn a_final_tap_is_not_held() {
+    // Turkish "bir": a tap is one quick contact. Held 60 ms past its end it was a stop, and it
+    // let go late with a click (upstream review of #212). It ends as it did; the folds still let go.
+    let notes = [SungNote { midi: 60.0, beats: 1.0, syl: Syllable { phrase_end: true, ..syl("b", "i", &["ɾ"]) } }];
+    let p = plan_song(&notes, &SongOptions { body: "male".into(), bpm: 100.0, t0: 0.3, vibrato: 0.0, ..Default::default() });
+    let n = p.segments.last().unwrap();
+    assert_eq!(n.ipa, "ɾ");
+    let contact = labelled(&p, "ɾ").iter().map(|g| g.t1).fold(f64::MIN, f64::max);
+    assert!(contact <= n.t1 + 1e-9, "the tap's contact ends with the tap: {contact} against {}", n.t1);
+    let_go_with_bounded_lead(&p);
+}

@@ -346,7 +346,7 @@ pub fn plan_song(notes: &[SungNote], o: &SongOptions) -> Plan {
         }
         if !segs.is_empty() {
             // the planner lays segments out from t0 + 0.06: start so the first vowel lands on its beat
-            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), ..Default::default() });
+            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), last_note: Some(last_end - starts[j]), final_hold: next_onset.map(|at| at - 0.05 - last_end), ..Default::default() });
             if let Some(at) = next_onset {
                 // Let the folds part only when they can open and close before the next sound.
                 // The next phrase's first consonant or medial glide can start before its beat.
