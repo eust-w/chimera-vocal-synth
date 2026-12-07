@@ -14,9 +14,8 @@
  * own lyric line (verse 2 on the second time) when the score has one. D.C., D.S., To Coda and
  * Fine stop the tool, whether written as playback marks or only as text, and so do segno and coda
  * signs: write the jumps out in the score. Only the converted part is checked, so a jump marked
- * in another part alone is sung straight through. A form that plays more than `MAX_PLAYED` measures stops
- * it too. A part with two voices on one staff stops it
- * too: split them into parts.
+ * in another part alone is sung straight through. A form that plays more than `MAX_PLAYED`
+ * measures stops it too, and so does a part with two voices on one staff: split them into parts.
  *
  * Lyrics: a score splits words into syllables its own way ("to-ge-ther"), and the dictionary
  * can't say a lone "ge". So each word is joined back up and syllabified by the engine's
@@ -55,11 +54,16 @@ function has(xml: string, name: string): boolean {
   return new RegExp(`<${name}[\\s/>]`).test(xml);
 }
 
-/** text from the score, unescaped, with control characters (a terminal's escape sequences among
- *  them) made spaces: the tool prints part names, measure numbers and lyrics */
+/** text from the score or its container with its control characters (a terminal's escape
+ *  sequences among them) made spaces: the tool prints it */
+function printable(s: string): string {
+  return s.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+}
+
+/** text from the score, unescaped and printable; a no-break space is a space */
 function unescape(s: string): string {
-  return s
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+  return printable(s)
+    .replace(/&#(?:160|x[aA]0);|&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -82,11 +86,11 @@ async function readScore(path: string): Promise<string> {
   if (!path.endsWith(".mxl")) return Bun.file(path).text();
   // the container names the root score file
   const container = Bun.spawnSync(["unzip", "-p", path, "META-INF/container.xml"]);
-  if (container.exitCode !== 0) fail(`${path}: unzip failed: ${container.stderr.toString()}`);
+  if (container.exitCode !== 0) fail(`${path}: unzip failed: ${printable(container.stderr.toString())}`);
   const root = container.stdout.toString().match(/full-path="([^"]+)"/)?.[1];
   if (!root) fail(`${path}: no rootfile in META-INF/container.xml`);
   const score = Bun.spawnSync(["unzip", "-p", path, root]);
-  if (score.exitCode !== 0) fail(`${path}: unzip ${root} failed: ${score.stderr.toString()}`);
+  if (score.exitCode !== 0) fail(`${path}: unzip ${printable(root)} failed: ${printable(score.stderr.toString())}`);
   return score.stdout.toString();
 }
 
@@ -140,11 +144,10 @@ let tieOpen = false;
 const measures = [...body.matchAll(/<measure(\s[^>]*)?>([\s\S]*?)<\/measure>/g)].map((m) => ({ number: attrsOf(m[1] ?? "").number ?? "?", xml: m[2] }));
 for (const m of measures) {
   const marks = attrs(m.xml, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
-  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => unescape(w[1]).replace(/&#(?:160|x[aA]0);|&nbsp;/g, " ").trim()).find((w) => JUMP_WORDS.test(w));
-  const sign = has(m.xml, "segno") ? "a segno sign" : has(m.xml, "coda") ? "a coda sign" : null;
-  if (marks || words || sign) {
-    fail(`measure ${m.number}: ${words ? `"${words}": ` : sign ? `${sign}: ` : ""}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
-  }
+  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => unescape(w[1]).trim()).find((w) => JUMP_WORDS.test(w));
+  // what the message names: the text, or the sign (a playback mark names nothing more)
+  const named = words ? `"${words}": ` : has(m.xml, "segno") ? "a segno sign: " : has(m.xml, "coda") ? "a coda sign: " : marks ? "" : null;
+  if (named !== null) fail(`measure ${m.number}: ${named}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
 }
 
 // Play order: repeats (`<repeat direction=... times=...>`) and voltas (`<ending number="1, 2">`)
