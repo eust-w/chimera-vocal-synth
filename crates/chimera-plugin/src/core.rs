@@ -1056,10 +1056,10 @@ impl Core {
     fn update_bend(&mut self) {
         let mpe = self.params.mpe;
         let (wheel, wheel_ch) = if mpe { (self.bend[0], 0) } else { (self.last_bend, self.last_bend_channel as usize) };
-        let wheel_range = self.bend_range[wheel_ch].unwrap_or(self.param_bend_range());
+        let wheel_range = self.range(wheel_ch);
         let ch = self.expr_channel as usize;
         let note = if mpe && ch != 0 {
-            pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * self.bend_range[ch].unwrap_or(MPE_BEND_RANGE) / 12.0)
+            pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * self.range(ch) / 12.0)
         } else {
             1.0
         };
@@ -1136,6 +1136,11 @@ impl Core {
         self.glide_expression();
     }
 
+    /// A channel's bend range, each way (semitones): its RPN 0, or the default for its role now.
+    fn range(&self, ch: usize) -> f64 {
+        self.bend_range[ch].unwrap_or(if self.params.mpe && ch != 0 { MPE_BEND_RANGE } else { self.param_bend_range() })
+    }
+
     /// A controller's RPN selection or data entry. RPN 0 is the bend range: CC 6 its semitones, CC 38
     /// its cents. In MPE, RPN 0 on a note channel sets every note channel's range.
     fn control(&mut self, channel: u8, cc: u8, value: u8) {
@@ -1147,7 +1152,7 @@ impl Core {
             // an NRPN deselects the RPN, so its data entry can't change the bend range
             98 | 99 => self.rpn[ch] = RPN_NULL,
             6 | 38 if self.rpn[ch] == 0 => {
-                let old = self.bend_range[ch].unwrap_or(if self.params.mpe && ch != 0 { MPE_BEND_RANGE } else { self.param_bend_range() });
+                let old = self.range(ch);
                 let range = if cc == 6 { value as f64 } else { old.floor() + value.min(99) as f64 / 100.0 };
                 if self.params.mpe && ch != 0 {
                     for r in &mut self.bend_range[1..] {
