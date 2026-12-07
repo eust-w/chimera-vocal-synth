@@ -438,6 +438,7 @@ fn core_event(ev: &NoteEvent<()>) -> Option<Event> {
         NoteEvent::MidiChannelPressure { channel, pressure, .. } => Event::Pressure { channel, value: pressure },
         NoteEvent::PolyPressure { note, pressure, .. } => Event::KeyPressure { midi: note, value: pressure },
         NoteEvent::MidiCC { channel, cc: 74, value, .. } => Event::Slide { channel, value },
+        NoteEvent::MidiCC { channel, cc: cc @ (6 | 38 | 98..=101), value, .. } => Event::Control { channel, cc, value: (value * 127.0).round() as u8 },
         _ => return None,
     })
 }
