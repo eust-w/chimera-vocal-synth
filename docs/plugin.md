@@ -193,16 +193,17 @@ the old syllable.
 ## MIDI
 
 Supported: notes, velocity (breath), pitch bend, channel and poly pressure, CC 74 (slide), RPN 0
-(pitch bend range), and all-notes-off / all-sound-off. Other controllers are ignored. Expression follows the note sounding;
-after it ends, its channel's expression still moves the release.
+(pitch bend range), and all-notes-off / all-sound-off. Other controllers are ignored. Expression
+follows the note sounding; after it ends, its channel's expression still moves the release.
 
 - **Pressure** raises the breath, up to 75% above the Breath dial at full pressure, never past the
   dial's top. Poly pressure counts only on the sounding key.
 - **MPE** (host parameter, default on), lower zone only. Channel 1 is the master channel: its bend
-  is the wheel, ±2 semitones. Channels 2–16 are note channels: a note follows its own channel's
-  bend at ±48 semitones, and its slide moves the brightness up or down from the dial, counted from
-  where the finger landed. With MPE off, a bend on any channel is the ±2 wheel and slide does
-  nothing. Ableton Live sends MPE only with "Enable MPE Mode" on in the device's context menu.
+  is the wheel, ±2 semitones by default. Channels 2–16 are note channels: a note follows its own
+  channel's bend, ±48 semitones by default, and its slide moves the brightness up or down from the
+  dial, counted from where the finger landed. With MPE off, a bend on any channel is the wheel, at
+  that channel's range (±2 by default), and slide does nothing. Ableton Live sends MPE only with
+  "Enable MPE Mode" on in the device's context menu.
 - **Bend range** is set per channel with RPN 0: CC 101 and 100 at 0, then CC 6 the semitones each
   way (0–127) and CC 38 the cents. In MPE, RPN 0 on a note channel sets every note channel's range,
   and on channel 1 the wheel's. A range is kept per channel, so switching MPE reads it in the other

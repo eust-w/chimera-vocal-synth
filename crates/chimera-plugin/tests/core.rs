@@ -581,7 +581,7 @@ fn with_mpe_off_every_channel_is_the_wheel_and_slide_does_nothing() {
 }
 
 /// RPN 0 on `channel`: the bend range in semitones and cents, then the RPN deselected.
-fn bend_range(channel: u8, semitones: u8, cents: u8) -> [(usize, Event); 5] {
+fn rpn_bend_range(channel: u8, semitones: u8, cents: u8) -> [(usize, Event); 5] {
     let cc = |cc, value| (0, Event::Control { channel, cc, value });
     [cc(101, 0), cc(100, 0), cc(6, semitones), cc(38, cents), cc(101, 127)]
 }
@@ -594,11 +594,11 @@ fn rpn_0_sets_the_wheels_bend_range() {
     let bend_now = |c: &Core| c.engine().voice().bend;
     run(&mut c, &shared, &[(0, on(60)), (0, bend(0, 1.0))], 256, |_| 256);
     assert!(close(bend_now(&c), 2f64.powf(2.0 / 12.0)), "±2 until a controller says otherwise: {}", bend_now(&c));
-    run(&mut c, &shared, &bend_range(0, 24, 0), 256, |_| 256);
+    run(&mut c, &shared, &rpn_bend_range(0, 24, 0), 256, |_| 256);
     assert!(close(bend_now(&c), 4.0), "a full bend is now two octaves, and a held bend moves at once: {}", bend_now(&c));
     run(&mut c, &shared, &[(0, bend(0, 0.0))], 256, |_| 256);
     assert!(close(bend_now(&c), 0.25), "and two octaves down: {}", bend_now(&c));
-    run(&mut c, &shared, &bend_range(0, 12, 50), 256, |_| 256);
+    run(&mut c, &shared, &rpn_bend_range(0, 12, 50), 256, |_| 256);
     assert!(close(bend_now(&c), 2f64.powf(-12.5 / 12.0)), "CC 38 is cents: {}", bend_now(&c));
     // the wheel's range survives the transport's reset: a controller sends it once
     c.reset();
@@ -625,7 +625,7 @@ fn with_mpe_off_each_channel_keeps_its_own_bend_range() {
     let plain = VoiceParams { mpe: false, ..params() };
     let bend_now = |c: &Core| c.engine().voice().bend;
     let mut events = vec![(0, on_ch(60, 2))];
-    events.extend(bend_range(2, 24, 0));
+    events.extend(rpn_bend_range(2, 24, 0));
     events.push((0, bend(2, 1.0)));
     run_with(&mut c, &shared, &plain, &events, 256, |_| 256);
     assert!(close(bend_now(&c), 4.0), "channel 3 at ±24: {}", bend_now(&c));
@@ -638,7 +638,7 @@ fn in_mpe_rpn_0_on_a_note_channel_sets_every_note_channels_range() {
     let shared = Shared::default();
     let mut c = core(&shared);
     let bend_now = |c: &Core| c.engine().voice().bend;
-    let mut events = bend_range(1, 12, 0).to_vec();
+    let mut events = rpn_bend_range(1, 12, 0).to_vec();
     events.extend([(0, on_ch(60, 5)), (0, bend(5, 1.0))]);
     run(&mut c, &shared, &events, 256, |_| 256);
     assert!(close(bend_now(&c), 2.0), "a note channel the RPN wasn't sent on, at ±12: {}", bend_now(&c));
@@ -651,7 +651,7 @@ fn in_mpe_rpn_0_on_the_master_channel_sets_only_the_wheel() {
     let shared = Shared::default();
     let mut c = core(&shared);
     let bend_now = |c: &Core| c.engine().voice().bend;
-    let mut events = bend_range(0, 12, 0).to_vec();
+    let mut events = rpn_bend_range(0, 12, 0).to_vec();
     events.extend([(0, on_ch(60, 2)), (0, bend(2, 0.625)), (0, bend(0, 1.0))]);
     run(&mut c, &shared, &events, 256, |_| 256);
     assert!(close(bend_now(&c), 2.0 * 2.0), "the note's channel still at ±48, the wheel at ±12: {}", bend_now(&c));
