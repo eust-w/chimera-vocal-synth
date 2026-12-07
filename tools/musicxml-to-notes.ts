@@ -12,7 +12,10 @@
  *
  * Form: repeats and 1st/2nd endings are written out, and each pass through a repeat sings its
  * own lyric line (verse 2 on the second time) when the score has one. D.C., D.S., To Coda and
- * Fine stop the tool: write them out in the score. A part with two voices on one staff stops it
+ * Fine stop the tool, whether written as playback marks or only as text, and so do segno and coda
+ * signs: write the jumps out in the score. Only the converted part is checked, so a jump marked
+ * in another part alone is sung straight through. A form that plays more than `MAX_PLAYED` measures stops
+ * it too. A part with two voices on one staff stops it
  * too: split them into parts.
  *
  * Lyrics: a score splits words into syllables its own way ("to-ge-ther"), and the dictionary
@@ -30,6 +33,12 @@ import { gunzipSync } from "node:zlib";
 import { initChimera } from "../src/wasm/chimera.ts";
 
 const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+/** the most measures a form may play once written out: a few hours of song, and a stop for a
+ *  repeat count like 2000000000 that would otherwise grow the play order until memory runs out */
+const MAX_PLAYED = 10_000;
+/** a `<words>` direction that is a jump: D.C., D.S., Da Capo, Dal Segno, To Coda, al Coda, al
+ *  Fine, or Fine or Coda on its own (a "(2nd time)" after it allowed) */
+const JUMP_WORDS = /\bD\.\s*[CS]\.|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -46,8 +55,16 @@ function has(xml: string, name: string): boolean {
   return new RegExp(`<${name}[\\s/>]`).test(xml);
 }
 
+/** text from the score, unescaped, with control characters (a terminal's escape sequences among
+ *  them) made spaces: the tool prints part names, measure numbers and lyrics */
 function unescape(s: string): string {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  return s
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }
 
 /** a start tag's attributes, whatever their order or quotes (`number="1" type="start"` or
@@ -121,8 +138,14 @@ let divisions = 0;
 let tieOpen = false;
 
 const measures = [...body.matchAll(/<measure(\s[^>]*)?>([\s\S]*?)<\/measure>/g)].map((m) => ({ number: attrsOf(m[1] ?? "").number ?? "?", xml: m[2] }));
-const jump = measures.find((m) => attrs(m.xml, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a));
-if (jump) fail(`measure ${jump.number}: D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
+for (const m of measures) {
+  const marks = attrs(m.xml, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
+  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => unescape(w[1]).replace(/&#(?:160|x[aA]0);|&nbsp;/g, " ").trim()).find((w) => JUMP_WORDS.test(w));
+  const sign = has(m.xml, "segno") ? "a segno sign" : has(m.xml, "coda") ? "a coda sign" : null;
+  if (marks || words || sign) {
+    fail(`measure ${m.number}: ${words ? `"${words}": ` : sign ? `${sign}: ` : ""}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
+  }
+}
 
 // Play order: repeats (`<repeat direction=... times=...>`) and voltas (`<ending number="1, 2">`)
 // written out. `pass` is which time through the current repeat (1, 2, ...).
@@ -151,6 +174,7 @@ const playedMeasures = new Set<number>();
       continue;
     }
     order.push({ ...m, pass });
+    if (order.length > MAX_PLAYED) fail(`measure ${m.number}: the form plays more than ${MAX_PLAYED} measures once its repeats are written out; check the repeat counts (times="...")`);
     playedMeasures.add(i);
     const back = repeats.find((r) => r.direction === "backward");
     if (back && pass < Number(back.times ?? 2)) {
