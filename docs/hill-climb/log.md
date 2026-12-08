@@ -2848,3 +2848,29 @@ the nonsense words were can't tell to a listener who speaks English only.
 Still open: lead 10's front-teeth area (4–6 cm² at the teeth for a held /s/, where a 1–3 mm incisor gap
 gives well under 1 cm²) and lead 11's 15–25 dB too much above 10 kHz in every fricative. Before /u/ the
 recognizer still hears /s/ as /ʃ/ in [usu].
+
+## Between batches: Mandarin x (ɕ) tongue tip 5.5 mm forward (2026-12-08, kept)
+
+Mandarin x, and j and q, which release into it, hissed like sh: a male x's centroid was 3.5 kHz, sh's
+3.1, where Beijing speakers have x near s (Svantesson 1986, as averaged in Chang et al. 2013, "A Tale of
+Five Fricatives": s 6.0, ɕ 5.4, ʂ 3.6 kHz). Heard as a thick tongue in Chinese.
+
+- **Cause.** `ALVPAL_FRIC`'s tip target `TtX 5.85` put the narrowest section near sh's, so the cavity in
+  front of it was nearly as long.
+- **The change.** `TtX 5.85 → 6.4`; the six ɕ/ʑ entries recalibrated (`chimera calibrate consonants`).
+  `ALVPAL_STOP` is unchanged. Japanese し ち じ ぢ and Korean 시 ㅈ ㅊ ㅉ use ɕ and move
+  with it.
+- **Judges.** None scores it: the speakers' judge has no ɕ, and the singer's and Whisper's sets render
+  none. The check is `crates/chimera/tests/mandarin_sibilants.rs`, which fails on the old target.
+
+| centroid, male / female (kHz) | before | after |
+|---|---|---|
+| s (si1) | 6.33 / 6.66 | 6.33 / 6.66 |
+| x (xi1) | 3.52 / – | 5.06 / 5.29 |
+| sh (shi1) | 3.08 / 2.86 | 3.08 / 2.86 |
+| q (qi1, release) | 3.56 / – | 5.22 / 5.79 |
+| j (ji1, release) | 3.60 / – | 5.20 / 5.62 |
+| ch (chi1, release) | 3.33 / 3.70 | 3.33 / 3.70 |
+
+Not checked: a native listener, a Mandarin recognizer, Japanese and Korean. sh stays below the 3.6 kHz
+average; Beijing retroflexes run low, and Russian ш ж share it.
