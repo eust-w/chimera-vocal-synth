@@ -22,6 +22,7 @@ usage: chimera <command> [args] [--float]
   render turkish <out> [\"Türkçe metin.\"] [male|female|child]
   render spanish <out> [\"Texto español.\"] [male|female|child] [--dialect neutro|rioplatense|castellano]
   render finnish <out> [\"Suomenkielinen teksti.\"] [male|female|child]
+  render portuguese <out> [\"Texto brasileiro.\"] [male|female|child]
   render song    [outdir] [male|female|child]
   render notes   <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]
                  (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\" or \"fi\" reads Latin script accordingly;
@@ -30,9 +31,10 @@ usage: chimera <command> [args] [--float]
   render beatbox [outdir] [preset name | pattern] [male|female|child] [bpm] [bars]
   render creature [creatureId] [outdir]
   render vowels  [male|female|child] [out]
-  syllables      \"lyrics\" [en|tr|es|fi] [--dialect neutro|rioplatense|castellano]
+  syllables      \"lyrics\" [en|tr|es|fi|pt] [--dialect neutro|rioplatense|castellano]
                  (what the language front ends read: one JSON syllable per sung
-                 note; es/tr/fi read Latin script as Spanish, Turkish or Finnish)
+                 note; es/tr/fi/pt read Latin script as Spanish, Turkish, Finnish or
+                 Brazilian Portuguese)
   diagnose       [outdir]
   compare csd    [csd-dir] [outdir] [--songs a|b|all|en001a,…] [--body female] [--jobs n]
                  [--against earlier/score.json]  (score.json: distance to the singer, and the verdict)
@@ -114,6 +116,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "turkish" => render::turkish(&ctx, rest),
                 "spanish" => render::spanish(&ctx, rest),
                 "finnish" => render::finnish(&ctx, rest),
+                "portuguese" => render::portuguese(&ctx, rest),
                 "song" => render::song(&ctx, rest),
                 "notes" => render::notes(&ctx, rest),
                 "beatbox" => render::beatbox(&ctx, rest),
@@ -131,7 +134,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 Some("tr") => Lang::Tr,
                 Some("es") => Lang::Es,
                 Some("fi") => Lang::Fi,
-                Some(l) => return Err(format!("no front end for {l}: en, tr, es or fi")),
+                Some("pt") => Lang::Pt,
+                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi or pt")),
             };
             let dialect = match args.iter().position(|x| x == "--dialect") {
                 None => None,

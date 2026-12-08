@@ -35,7 +35,7 @@ export const roll: { notes: RollNote[] } = { notes: [] };
 
 export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
 /** the opening words in each language (choosing the other language swaps one for the other) */
-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni." };
+const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pt: "Olá, sou uma voz feita de ar." };
 
 /**
  * The breath Sing can take at a phrase end inside the tune (s, from the end of one phrase's sound
@@ -118,7 +118,7 @@ export function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tu
     if (!k) return d;
     return {
       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
-      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" ? k.lang : d.lang,
+      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" || k.lang === "pt" ? k.lang : d.lang,
       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,

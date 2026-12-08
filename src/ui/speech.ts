@@ -99,7 +99,7 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; di
   else if (o.lang === "tr") phrases = turkishPhrases(text);
   else if (o.lang === "fi") phrases = finnishPhrases(text);
   else {
-    if (o.lang !== "es") {
+    if (o.lang !== "es" && o.lang !== "pt") {
       try {
         await g2p.load();
       } catch {

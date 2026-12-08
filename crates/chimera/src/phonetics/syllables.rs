@@ -22,6 +22,7 @@ use super::russian::Russian;
 use super::finnish::Finnish;
 use super::turkish::Turkish;
 use super::planner::is_vowel;
+use super::portuguese::Portuguese;
 use super::{Segment, Syllable};
 use serde::{Deserialize, Serialize};
 
@@ -516,6 +517,7 @@ pub enum Lang {
     Tr,
     Es,
     Fi,
+    Pt,
 }
 
 /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
@@ -539,5 +541,6 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
             super::finnish::adjust_boundaries(&mut out);
             out
         }
+        Lang::Pt => read_lyrics(text, &[&Pinyin, &Portuguese, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
     }
 }
