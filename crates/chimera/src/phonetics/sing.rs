@@ -37,7 +37,7 @@ fn cdur(ipa: &str, body: BodyMix, k: f64) -> f64 {
 /// nasal codas); otherwise the phoneme's spoken length times `k`. Either is squeezed when a note is
 /// too short for it.
 fn consonants(segs: &[Segment], body: BodyMix, k: f64) -> Vec<Segment> {
-    segs.iter().map(|c| Segment { ipa: c.ipa.clone(), dur: Some(c.dur.unwrap_or_else(|| cdur(&c.ipa, body, k))), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, ..Default::default() }).collect()
+    segs.iter().map(|c| Segment { ipa: c.ipa.clone(), dur: Some(c.dur.unwrap_or_else(|| cdur(&c.ipa, body, k))), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, lateral_release: c.lateral_release, ..Default::default() }).collect()
 }
 
 /// A sung vowel (or one half of a diphthong) at the note's pitch, with the sound marks of the
@@ -154,6 +154,9 @@ pub struct SongOptions {
     /// `breath`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breath_level: Option<f64>,
+    /// language front end, for shared-IPA duration differences
+    #[serde(default)]
+    pub lang: super::syllables::Lang,
 }
 
 /// A singer's catch breath (s): the quick breath at a breath mark inside a line.
@@ -407,7 +410,7 @@ pub fn plan_song(notes: &[SungNote], o: &SongOptions) -> Plan {
         }
         if !segs.is_empty() {
             // the planner lays segments out from t0 + 0.06: start so the first vowel lands on its beat
-            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), last_note: Some(last_end - starts[j]), final_hold: next_onset.map(|at| at - 0.05 - last_end), ..Default::default() });
+            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), lang: o.lang, last_note: Some(last_end - starts[j]), final_hold: next_onset.map(|at| at - 0.05 - last_end), ..Default::default() });
             if let Some(at) = next_onset {
                 // Let the folds part only when they can open and close before the next sound.
                 // The next phrase's first consonant or medial glide can start before its beat.
@@ -540,6 +543,7 @@ pub struct LiveConsonant {
     pub short_ramp: Option<bool>,
     pub palatalized: Option<bool>,
     pub breathy: Option<bool>,
+    pub lateral_release: bool,
 }
 
 /// Consonants held inline.
@@ -553,7 +557,7 @@ impl Cluster {
     fn from_segments(segs: &[Segment]) -> Cluster {
         let mut c = Cluster::default();
         for (slot, s) in c.cs.iter_mut().zip(segs) {
-            *slot = LiveConsonant { ipa: Label::new(&s.ipa), dur: s.dur, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, palatalized: s.palatalized, breathy: s.breathy };
+            *slot = LiveConsonant { ipa: Label::new(&s.ipa), dur: s.dur, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release };
             c.n += 1;
         }
         c
@@ -621,7 +625,7 @@ type LiveSegments<'a> = SmallVec<[TimedSegment<'a>; super::planner::INLINE_SEGME
 fn push_consonants<'a>(out: &mut LiveSegments<'a>, c: &'a Cluster, body: BodyMix, k: f64) {
     for c in c.iter() {
         let ipa = c.ipa.as_str();
-        out.push(TimedSegment { ipa, dur: c.dur.unwrap_or_else(|| cdur(ipa, body, k)), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, ..Default::default() });
+        out.push(TimedSegment { ipa, dur: c.dur.unwrap_or_else(|| cdur(ipa, body, k)), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, lateral_release: c.lateral_release, ..Default::default() });
     }
 }
 

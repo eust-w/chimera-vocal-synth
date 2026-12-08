@@ -47,6 +47,16 @@ fn numbers_are_spelled_out_and_unknown_words_fall_back_to_rules() {
 }
 
 #[test]
+fn english_decimal_does_not_create_or_remove_phrase_breaks() {
+    let phrases = g2p().to_phrases("It is 2.5 meters.");
+    assert_eq!(phrases.len(), 2, "{phrases:?}");
+    assert!(phrases[0].words.iter().any(|w| w == "two"), "{phrases:?}");
+    assert!(phrases[0].words.iter().all(|w| w != "five"), "{phrases:?}");
+    assert!(phrases[1].words.iter().any(|w| w == "five"), "{phrases:?}");
+    assert!(phrases[1].words.iter().all(|w| w != "two"), "{phrases:?}");
+}
+
+#[test]
 fn a_phrase_lists_the_words_said_one_per_word_end() {
     // "--" and a lone apostrophe have no sound: they are not words of the phrase
     for text in ["hello -- world", "rock ' roll", "it's - fine"] {

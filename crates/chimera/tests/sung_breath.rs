@@ -71,7 +71,7 @@ fn a_short_note_keeps_half_of_itself_and_a_gap_too_short_stays_silent() {
 #[test]
 fn the_level_scales_only_the_pressure_of_the_breath_drawn_in() {
     let notes = melody(2.0);
-    let at = |breath_level: Option<f64>| plan_song(&notes, &SongOptions { body: "male".into(), bpm: BPM, t0: T0, vibrato: 0.0, breath: Some(CATCH_BREATH), breath_level });
+    let at = |breath_level: Option<f64>| plan_song(&notes, &SongOptions { body: "male".into(), bpm: BPM, t0: T0, vibrato: 0.0, breath: Some(CATCH_BREATH), breath_level, ..Default::default() });
     let pressure = |p: &Plan| inhales(p).iter().find_map(|g| g.targets.get(ControlKey::BREATH)).unwrap();
     let rest = |p: &Plan| format!("{:?}", p.gestures.iter().filter(|g| !(g.label.is_some_and(|l| l.as_str() == INHALE_LABEL) && g.targets.has(ControlKey::BREATH))).collect::<Vec<_>>());
     let own = at(None);
