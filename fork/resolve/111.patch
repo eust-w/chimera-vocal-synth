@@ -1,0 +1,358 @@
+diff --git a/README.md b/README.md
+index 8fcd653..9c64ecd 100644
+--- a/README.md
++++ b/README.md
+@@ -34,8 +34,9 @@ for tests and the `chimera` CLI.
+   In IPA mode a notice under the box lists the symbols and marks the voice doesn't say
+   (`chimera render speech` prints the same as warnings).
+ - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
+-  fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
+-  9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
++  fitted to a phrase of it (Tempo and Key on the Voice screen, and Breath: off, or an audible breath
++  of 0.3–0.6 s between the lines, with Level for how loud it is); **Record video** sings it again
++  into a 9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
+   pitch roll; consonants land before the beat. Lyrics can be English, Turkish or Finnish (chosen
+   with EN/TR/FI: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
+   block per note, with Korean sound rules), Japanese (kana, one mora per note) or Russian; each
+diff --git a/crates/chimera/src/phonetics/sing.rs b/crates/chimera/src/phonetics/sing.rs
+index 7f8950a..31c7800 100644
+--- a/crates/chimera/src/phonetics/sing.rs
++++ b/crates/chimera/src/phonetics/sing.rs
+@@ -305,8 +305,9 @@ pub fn plan_song(notes: &[SungNote], o: &SongOptions) -> Plan {
+         // gives up less than above
+         let mut next_start = None;
+         if let (Some(breath), true) = (o.breath, j < notes.len() - 1) {
+-            let next = &notes[j + 1].syl;
+-            let onset = if melisma(next) { 0.0 } else { total(&consonants_at(&next.onset, o.body, 0.8, onset_hz(j + 1))) + if onglide(&next.nucleus.ipa).is_some() { MEDIAL_GLIDE } else { 0.0 } };
++            // the next phrase's first sound is where its plan puts it (`next_onset`), whatever its
++            // front end sings before the beat
++            let onset = next_onset.map_or(0.0, |at| js_max(0.0, times[j + 1] - at));
+             last_end = js_min(last_end, times[j + 1] - js_min(onset + js_max(0.0, breath), 0.5 * length));
+             next_start = Some(times[j + 1] - onset);
+         }
+diff --git a/src/ui/components/SingPanel.tsx b/src/ui/components/SingPanel.tsx
+index e93c03d..701b861 100644
+--- a/src/ui/components/SingPanel.tsx
++++ b/src/ui/components/SingPanel.tsx
+@@ -1,7 +1,7 @@
+ import { useEffect, useRef, useState } from "react";
+ import { inPlugin } from "../../audio/pluginBridge.ts";
+ import { useStore } from "../store.ts";
+-import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary, LIVE_TUNE, onSingNoteOn } from "../singing.ts";
++import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary, LIVE_TUNE, onSingNoteOn, BREATH_MIN, BREATH_MAX, BREATH_LEVEL_MIN, BREATH_LEVEL_MAX, breathAtDial } from "../singing.ts";
+ import { TUNE_MENU } from "../../song/tunes.ts";
+ import { engine } from "../../audio/AudioEngine.ts";
+ import { canRecord, Clip, recording as clipRecording } from "../../song/record.ts";
+@@ -22,6 +22,9 @@ import type { InfoFn } from "./AnatomyView.tsx";
+ /** epilarynx narrowing for the singer's ring (measured: +3 to +12 dB at 2.4–3.6 kHz, adult male) */
+ const RING = 0.85;
+ 
++/** the Breath dial's lowest position, one step under the shortest breath: no breath */
++const BREATH_OFF = BREATH_MIN - 0.05;
++
+ /** the syllable being sung now: the tune's, or the one the held key is singing */
+ function syllableNow(): string | null {
+   const s = useSing.getState();
+@@ -114,6 +117,12 @@ function SongControls() {
+   const setTempo = useSing((s) => s.setTempo);
+   const key = useSing((s) => s.key);
+   const setKey = useSing((s) => s.setKey);
++  const breath = useSing((s) => s.breath);
++  const setBreath = useSing((s) => s.setBreath);
++  const breathLevel = useSing((s) => s.breathLevel);
++  const setBreathLevel = useSing((s) => s.setBreathLevel);
++  /** the dial's position to a breath (Off keeps a blank unit line, so the dial stays level with its neighbours) */
++  const toBreath = breathAtDial;
+   return (
+     <EncoderPages
+       label="Song voice"
+@@ -128,7 +137,8 @@ function SongControls() {
+             { label: "Ring", value: epilarynx, min: 0, max: 1, onChange: (v) => setArtic({ epilarynx: v }), format: (v) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
+           ],
+         },
+-        // the tune's speed and key, from the next time Sing is pressed (the plugin has no tunes: the host plays)
++        // the tune's speed and key, and the breath at its phrase ends (the ’ marks in the lyrics), from the
++        // next time Sing is pressed (the plugin has no tunes: the host plays)
+         ...(inPlugin
+           ? []
+           : [
+@@ -137,6 +147,10 @@ function SongControls() {
+                 encoders: [
+                   { label: "Tempo", value: tempo, min: 0.5, max: 1.5, step: 0.05, onChange: (v: number) => setTempo(Math.round(v * 20) / 20), format: (v: number) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
+                   { label: "Key", value: key, min: -12, max: 12, step: 1, onChange: (v: number) => setKey(Math.round(v)), format: (v: number) => ({ value: (v > 0.5 ? "+" : "") + String(Math.round(v)), unit: "semitones" }) },
++                  { label: "Breath", value: breath || BREATH_OFF, min: BREATH_OFF, max: BREATH_MAX, step: 0.05, onChange: (v: number) => setBreath(toBreath(v)), format: (v: number) => (toBreath(v) ? { value: toBreath(v).toFixed(2), unit: "s" } : { value: "Off", unit: "\u00a0" }) },
++                  // how hard the breath is drawn in (100 %: the engine's own level; half to double is about ∓6 dB); nothing to hear with Breath off.
++                  // Linear, not log: the encoder steps only linear dials, and an arrow key must move it
++                  { label: "Level", value: breathLevel, min: BREATH_LEVEL_MIN, max: BREATH_LEVEL_MAX, step: 0.05, onChange: (v: number) => setBreathLevel(Math.round(v * 20) / 20), format: (v: number) => ({ value: String(Math.round(v * 100)), unit: "%" }) },
+                 ],
+               },
+             ]),
+diff --git a/src/ui/singing.ts b/src/ui/singing.ts
+index a97537a..8b2bc7f 100644
+--- a/src/ui/singing.ts
++++ b/src/ui/singing.ts
+@@ -5,7 +5,7 @@
+  * the vowel onto a new pitch (melisma). Releasing the sounding key while another is still down
+  * glides back to that key on the same vowel. Key velocity sets the breath.
+  * Sing sings the same words to a tune (src/song): fitted to its phrases, planned whole (planSong)
+- * and sent as one score. The words, their language, the tune, tempo and key are kept on the device.
++ * and sent as one score. The words, their language, the tune, tempo, key and breath (length and level) are kept on the device.
+  */
+ import { create } from "zustand";
+ import { engine } from "../audio/AudioEngine.ts";
+@@ -37,6 +37,29 @@ export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
+ /** the opening words in each language (choosing the other language swaps one for the other) */
+ const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", fi: "Hei, olen ilmasta tehty ääni." };
+ 
++/**
++ * The breath Sing can take at a phrase end inside the tune (s, from the end of one phrase's sound
++ * to the next one's first). The engine draws a breath in only where 0.25 s is left for it (0.09 s
++ * for the voice to stop, 0.1 s before the next sound, at least 0.06 s between), and a gap of exactly
++ * 0.25 s falls on either side of that as the phrase's times round: some phrase ends got a breath
++ * and some a silent gap. So the shortest is one step up, 0.3 s, which always gets one. A singer's
++ * breath inside a line is rarely longer than 0.6 s. The last note gives up at most half of itself,
++ * so on short notes the breath is shorter than the dial says.
++ */
++export const BREATH_MIN = 0.3;
++export const BREATH_MAX = 0.6;
++/** a Breath dial position as a breath: steps of 0.05 s, and none (0) below the shortest */
++export const breathAtDial = (v: number): number => {
++  const s = Math.round(v * 20) / 20;
++  return s < BREATH_MIN ? 0 : Math.min(BREATH_MAX, s);
++};
++/**
++ * How hard that breath is drawn in, as a multiple of the engine's own level. Measured (male, the
++ * breath's loudest 20 ms against the sung vowel): −36 dB at 0.5, −30 dB at 1, −24.5 dB at 2.
++ */
++export const BREATH_LEVEL_MIN = 0.5;
++export const BREATH_LEVEL_MAX = 2;
++
+ /** sung when the lyrics are empty */
+ const AH: Syllable = { text: "ah", onset: [], nucleus: { ipa: "ɑ", stress: 1 }, coda: [], wordEnd: true, phraseEnd: false };
+ 
+@@ -56,6 +79,10 @@ interface SingState {
+   tempo: number;
+   /** semitones up or down from the tune's own key (after the body's octave) */
+   key: number;
++  /** the breath taken at a phrase end inside the tune (s, BREATH_MIN to BREATH_MAX); 0: none, the short lift */
++  breath: number;
++  /** how hard the breath is drawn in (BREATH_LEVEL_MIN to BREATH_LEVEL_MAX; 1: the engine's own level) */
++  breathLevel: number;
+   /** the tune being sung, if any */
+   playing: string | null;
+   /** index in `syllables` of the one the tune is singing (−1: none, or the tune sings "la") */
+@@ -67,6 +94,8 @@ interface SingState {
+   setTune: (id: string) => void;
+   setTempo: (x: number) => void;
+   setKey: (semitones: number) => void;
++  setBreath: (seconds: number) => void;
++  setBreathLevel: (x: number) => void;
+ }
+ 
+ /** Synthetic Tune id for live performance in Sing mode (not in TUNES). */
+@@ -75,11 +104,12 @@ export const LIVE_TUNE = "live";
+ const KEPT = "chimera-sing";
+ 
+ /**
+- * the last session's words and their language, tune, tempo and key (anything missing or odd: the
+- * defaults). Not in the plugin: the project keeps its words, and every instance shares this storage.
++ * the last session's words and their language, tune, tempo, key and breath, length and level
++ * (anything missing or odd: the defaults). Not in the plugin: the project keeps its words, and every
++ * instance shares this storage.
+  */
+-function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key: number } {
+-  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, tune: TUNES[0].id, tempo: 1, key: 0 };
++export function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key: number; breath: number; breathLevel: number } {
++  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, tune: TUNES[0].id, tempo: 1, key: 0, breath: 0, breathLevel: 1 };
+   if (inPlugin) return d;
+   try {
+     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Record<string, unknown> | null;
+@@ -90,6 +120,9 @@ function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key:
+       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
+       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
+       key: typeof k.key === "number" && Math.abs(k.key) <= 12 ? Math.round(k.key) : d.key,
++      // on the dials' own steps, so what is sung is what the dial shows
++      breath: typeof k.breath === "number" && k.breath >= BREATH_MIN && k.breath <= BREATH_MAX ? breathAtDial(k.breath) : d.breath,
++      breathLevel: typeof k.breathLevel === "number" && k.breathLevel >= BREATH_LEVEL_MIN && k.breathLevel <= BREATH_LEVEL_MAX ? Math.round(k.breathLevel * 20) / 20 : d.breathLevel,
+     };
+   } catch {
+     return d; // no storage here (a private window): start fresh
+@@ -114,6 +147,8 @@ export const useSing = create<SingState>((set, get) => ({
+   tune: atLoad.tune,
+   tempo: atLoad.tempo,
+   key: atLoad.key,
++  breath: atLoad.breath,
++  breathLevel: atLoad.breathLevel,
+   playing: null,
+   at: -1,
+   setLyrics: (text) => {
+@@ -175,13 +210,15 @@ export const useSing = create<SingState>((set, get) => ({
+   },
+   setTempo: (x) => set({ tempo: x }),
+   setKey: (semitones) => set({ key: semitones }),
++  setBreath: (seconds) => set({ breath: seconds }),
++  setBreathLevel: (x) => set({ breathLevel: x }),
+ }));
+ 
+ useSing.subscribe((s, p) => {
+   if (inPlugin) return;
+-  if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
++  if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key && s.breath === p.breath && s.breathLevel === p.breathLevel) return;
+   try {
+-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key }));
++    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key, breath: s.breath, breathLevel: s.breathLevel }));
+   } catch {
+     // not kept: the session still works
+   }
+@@ -572,7 +609,8 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
+   if (!notes.length) return false;
+   const bpm = tune.bpm * st.tempo;
+   const t0 = 0.35;
+-  const plan = planSong(notes, { body, bpm, t0, vibrato: st.vibrato });
++  // no breath chosen: no `breath` is sent at all, and the plan is the one sung before the voice could breathe in
++  const plan = planSong(notes, { body, bpm, t0, vibrato: st.vibrato, ...(st.breath > 0 ? { breath: st.breath, breathLevel: st.breathLevel } : {}) });
+   hooks.onStart?.();
+   const beat = 60 / bpm;
+   let t = t0;
+diff --git a/tests/singing-live.test.ts b/tests/singing-live.test.ts
+index fa378a0..640eef5 100644
+--- a/tests/singing-live.test.ts
++++ b/tests/singing-live.test.ts
+@@ -7,7 +7,7 @@
+  */
+ import { afterEach, describe, expect, mock, test } from "bun:test";
+ import { initEngine, WasmVoice } from "./harness.ts";
+-import type { Gesture } from "../src/wasm/types.ts";
++import type { Gesture, Plan } from "../src/wasm/types.ts";
+ const MALE = { female: 0, child: 0 };
+ 
+ await initEngine();
+@@ -61,6 +61,9 @@ const engineStub = new Proxy(
+   { get: (t, k) => (k in t ? t[k as string] : () => {}), set: (t, k, v) => ((t[k as string] = v), true) },
+ );
+ mock.module("../src/audio/AudioEngine.ts", () => ({ engine: engineStub }));
++/** the device's storage (bun has none): Sing keeps its settings here */
++const stored = new Map<string, string>();
++(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) };
+ const { useSing, singNoteOn, singNoteOff, playTune, stopSinging, tickSinging, setVoiceCount, roll, alloc, LIVE_TUNE, onSingNoteOn } = await import("../src/ui/singing.ts");
+ const gesturesOf = () => voice.score();
+ /** breath the score is giving now (strength-weighted activation of breath gestures) */
+@@ -361,6 +364,118 @@ describe("Sing mode, live keys", () => {
+     sing().setLyrics("Hello there");
+   });
+ 
++  test("Breath: off, the tune's plan is the one planned without it; on, each phrase end inside the tune gets a breath of the chosen length", async () => {
++    const { planSong, lyricsToSyllables, INHALE_LABEL } = await import("../src/wasm/engine.ts");
++    const { TUNES } = await import("../src/song/tunes.ts");
++    const { fitSong } = await import("../src/song/fit.ts");
++    voice = new WasmVoice(FS);
++    const sing = useSing.getState;
++    const lyrics = "The morning sun is on the hill,\nand all the birds are singing still,\nthe river runs away to sea.";
++    sing().setLyrics(lyrics);
++    // slow enough that each phrase's last note can give up the whole breath (it keeps half of itself)
++    sing().setTempo(0.5);
++    const plans: Plan[] = [];
++    const schedule = engineStub.schedule as typeof fakeEngine.schedule;
++    engineStub.schedule = (plan: Plan) => (plans.push(plan), schedule(plan));
++    const sung = async () => {
++      expect(await playTune("joyful", MALE, () => Promise.resolve())).toBe(true);
++      stopSinging();
++      return plans[plans.length - 1];
++    };
++    // the longest silence between two sounds, and the gestures of the breath drawn in
++    const pause = (p: Plan) => Math.max(...p.segments.slice(1).map((s, i) => s.t0 - p.segments[i].t1));
++    const inhales = (p: Plan) => p.gestures.filter((g) => g.label === INHALE_LABEL);
++
++    // off (the default): what planSong gives for the same notes with no `breath` named
++    expect(sing().breath).toBe(0);
++    const tune = TUNES.find((t) => t.id === "joyful")!;
++    const { notes } = fitSong(tune, lyricsToSyllables(lyrics), tune.octave.male * 12 + sing().key);
++    expect(notes.filter((n) => n.syl.phraseEnd).length).toBe(3);
++    const without = planSong(notes, { body: MALE, bpm: tune.bpm * sing().tempo, t0: 0.35, vibrato: sing().vibrato });
++    const off = await sung();
++    expect(JSON.stringify(off)).toBe(JSON.stringify(without));
++    expect(inhales(off).length).toBe(0);
++    expect(pause(off)).toBeLessThan(0.15);
++
++    // on: the length reaches the plan (both phrase ends inside the tune), and nothing is drawn in after the last
++    sing().setBreath(0.45);
++    const on = await sung();
++    expect(pause(on)).toBeCloseTo(0.45, 6);
++    expect(on.segments.slice(1).filter((s, i) => Math.abs(s.t0 - on.segments[i].t1 - 0.45) < 1e-6).length).toBe(2);
++    expect(inhales(on).length).toBe(4);
++    expect(inhales(on).some((g) => (g.targets.breath ?? 0) < 0)).toBe(true);
++    // kept on the device with the tune's other settings
++    expect(JSON.parse(stored.get("chimera-sing")!).breath).toBe(0.45);
++
++    // its level: only the pressure of the breath drawn in changes, by the factor chosen; at 1 nothing does
++    const pressure = (p: Plan) => inhales(p).map((g) => g.targets.breath).filter((x) => x !== undefined);
++    expect(pressure(on)).toEqual([-0.8, -0.8]);
++    sing().setBreathLevel(2);
++    const loud = await sung();
++    expect(pressure(loud)).toEqual([-1.6, -1.6]);
++    const rest = (p: Plan) => JSON.stringify({ ...p, gestures: p.gestures.filter((g) => !(g.label === INHALE_LABEL && g.targets.breath !== undefined)) });
++    expect(rest(loud)).toBe(rest(on));
++    expect(JSON.parse(stored.get("chimera-sing")!).breathLevel).toBe(2);
++
++    // off again, the level still at 2: the first plan, to the byte
++    sing().setBreath(0);
++    expect(JSON.stringify(await sung())).toBe(JSON.stringify(off));
++    expect(JSON.parse(stored.get("chimera-sing")!).breath).toBe(0);
++    sing().setBreathLevel(1);
++    sing().setTempo(1);
++    engineStub.schedule = schedule;
++    sing().setLyrics("Hello there");
++  });
++
++  test("Breath: at the shortest setting every gap of that length has a breath drawn into it, on every tune, slow or at tempo", async () => {
++    // a gap of exactly 0.25 s sat on the engine's limit for drawing a breath in (the room it needs is 0.09 + 0.1 +
++    // 0.06 s): as the phrase's times rounded, some such gaps got a breath and some stayed silent. The dial starts one
++    // step above. (A short last note gives up only half of itself: its gap is shorter than the setting and may have
++    // no breath, which is the engine's rule and not looked at here.)
++    const { planSong, lyricsToSyllables, INHALE_LABEL } = await import("../src/wasm/engine.ts");
++    const { TUNES } = await import("../src/song/tunes.ts");
++    const { fitSong } = await import("../src/song/fit.ts");
++    const { BREATH_MIN } = await import("../src/ui/singing.ts");
++    const lyrics = "The morning sun is on the hill,\nand all the birds are singing still,\nthe river runs away to sea.";
++    let full = 0;
++    for (const tune of TUNES) {
++      for (const tempo of [0.5, 1]) {
++        const { notes } = fitSong(tune, lyricsToSyllables(lyrics), tune.octave.male * 12);
++        const plan = planSong(notes, { body: MALE, bpm: tune.bpm * tempo, t0: 0.35, vibrato: 0, breath: BREATH_MIN });
++        const drawn = plan.gestures.filter((g) => g.label === INHALE_LABEL && (g.targets.breath ?? 0) < 0);
++        plan.segments.slice(1).forEach((next, i) => {
++          const [a, b] = [plan.segments[i].t1, next.t0];
++          if (Math.abs(b - a - BREATH_MIN) > 1e-6) return;
++          full++;
++          const breaths = drawn.filter((g) => g.t0 >= a - 1e-9 && g.t1 <= b + 1e-9).length;
++          expect(`${tune.id} at ${tempo}, the gap at ${a.toFixed(3)} s: ${breaths} breath`).toBe(`${tune.id} at ${tempo}, the gap at ${a.toFixed(3)} s: 1 breath`);
++        });
++      }
++    }
++    // not an empty check: most phrase ends leave the whole gap
++    expect(full).toBeGreaterThan(TUNES.length);
++  });
++
++  test("Breath: the dial's lowest position is Off, and a saved setting comes back only if it is one the dial can show", async () => {
++    const { kept, breathAtDial, BREATH_MIN, BREATH_MAX } = await import("../src/ui/singing.ts");
++    // the dial: one step under the shortest breath is none; then steps of 0.05 s up to the longest
++    expect(breathAtDial(BREATH_MIN - 0.05)).toBe(0);
++    expect(breathAtDial(BREATH_MIN - 0.03)).toBe(0);
++    expect(breathAtDial(BREATH_MIN)).toBe(BREATH_MIN);
++    expect(breathAtDial(0.43)).toBe(0.45);
++    expect(breathAtDial(5)).toBe(BREATH_MAX);
++    // what the device kept: odd, old or out-of-range values give the defaults (no breath, the engine's own level)
++    const before = stored.get("chimera-sing");
++    const back = (saved: unknown) => (stored.set("chimera-sing", JSON.stringify(saved)), kept());
++    for (const breath of ["0.4", null, 0, -1, 0.25, 0.2, 0.9, Number.NaN]) expect(back({ breath }).breath).toBe(0);
++    for (const breathLevel of ["2", null, 0, 0.2, 9]) expect(back({ breathLevel }).breathLevel).toBe(1);
++    expect(back({ breath: 0.4, breathLevel: 1.4 })).toMatchObject({ breath: 0.4, breathLevel: 1.4 });
++    // a value between two steps is the nearest step, so what is sung is what the dial shows
++    expect(back({ breath: 0.37, breathLevel: 1.42 })).toMatchObject({ breath: 0.35, breathLevel: 1.4 });
++    if (before === undefined) stored.delete("chimera-sing");
++    else stored.set("chimera-sing", before);
++  });
++
+   test("a quick next note drops the last one's breath-out; leaving Sing cancels a pending ending", () => {
+     voice = new WasmVoice(FS);
+     useSing.getState().setVibrato(0);

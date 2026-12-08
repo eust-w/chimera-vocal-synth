@@ -1,0 +1,442 @@
+diff --git a/README.md b/README.md
+index ee98c7e..e6739e5 100644
+--- a/README.md
++++ b/README.md
+@@ -29,8 +29,8 @@ for tests and the `chimera` CLI.
+ 
+ - **Play**: drag the tongue, lips and jaw in a live cutaway of the head; vowel pad, encoders,
+   computer keyboard and Web MIDI.
+-- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish, Finnish or
+-  Brazilian Portuguese text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
++- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish, Finnish,
++  Brazilian Portuguese or Polish text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
+   screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
+   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
+   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
+@@ -38,8 +38,8 @@ for tests and the `chimera` CLI.
+   fitted to a phrase of it (Tempo and Key on the Voice screen, and Breath: off, or an audible breath
+   of 0.3–0.6 s between the lines, with Level for how loud it is); **Record video** sings it again
+   into a 9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
+-  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish or
+-  Brazilian Portuguese (chosen with EN/TR/ES/FI/PT: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
++  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish,
++  Brazilian Portuguese or Polish (chosen with EN/TR/ES/FI/PT/PL: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
+   block per note, with Korean sound rules), Japanese (kana, one mora per note) or Russian; each
+   language is a front end ([docs/language-front-ends.md](docs/language-front-ends.md)). The Tune
+   menu lists the moods, which take any words, then the demo songs under their language. Spanish
+@@ -125,6 +125,7 @@ bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part →
+ - [docs/finnish.md](docs/finnish.md): how Finnish text is read: vowel calibration, diphthongs, quantity, clusters.
+ - [docs/portuguese.md](docs/portuguese.md): how Brazilian Portuguese text is read: the three r's,
+   the nasal diphthongs, the closed vowels, the stress.
++- [docs/polish.md](docs/polish.md): how Polish text is read: softening i, ę and ą, voicing, stress.
+ - [docs/hill-climb/](docs/hill-climb/): the rules and log for tuning the voice one measured
+   step at a time.
+ - [docs/rig.md](docs/rig.md): the body rig the 3D head can be worn on.
+diff --git a/crates/chimera-cli/src/main.rs b/crates/chimera-cli/src/main.rs
+index 25714cc..516cbba 100644
+--- a/crates/chimera-cli/src/main.rs
++++ b/crates/chimera-cli/src/main.rs
+@@ -23,18 +23,19 @@ usage: chimera <command> [args] [--float]
+   render spanish <out> [\"Texto español.\"] [male|female|child] [--dialect neutro|rioplatense|castellano]
+   render finnish <out> [\"Suomenkielinen teksti.\"] [male|female|child]
+   render portuguese <out> [\"Texto brasileiro.\"] [male|female|child]
++  render polish  <out> [\"Polski tekst.\"] [male|female|child]
+   render song    [outdir] [male|female|child]
+   render notes   <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]
+-                 (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\" or \"fi\" reads Latin script accordingly;
++                 (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\", \"fi\", \"pt\" or \"pl\" reads Latin script accordingly;
+                  \"dialect\": \"neutro\", \"rioplatense\", or \"castellano\" selects Spanish;
+                  --artic also writes the articulators at 100 Hz)
+   render beatbox [outdir] [preset name | pattern] [male|female|child] [bpm] [bars]
+   render creature [creatureId] [outdir]
+   render vowels  [male|female|child] [out]
+-  syllables      \"lyrics\" [en|tr|es|fi|pt] [--dialect neutro|rioplatense|castellano]
++  syllables      \"lyrics\" [en|tr|es|fi|pt|pl] [--dialect neutro|rioplatense|castellano]
+                  (what the language front ends read: one JSON syllable per sung
+-                 note; es/tr/fi/pt read Latin script as Spanish, Turkish, Finnish or
+-                 Brazilian Portuguese)
++                 note; es/tr/fi/pt/pl read Latin script as Spanish, Turkish, Finnish,
++                 Brazilian Portuguese or Polish)
+   diagnose       [outdir]
+   compare csd    [csd-dir] [outdir] [--songs a|b|all|en001a,…] [--body female] [--jobs n]
+                  [--against earlier/score.json]  (score.json: distance to the singer, and the verdict)
+@@ -117,6 +118,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
+                 "spanish" => render::spanish(&ctx, rest),
+                 "finnish" => render::finnish(&ctx, rest),
+                 "portuguese" => render::portuguese(&ctx, rest),
++                "polish" => render::polish(&ctx, rest),
+                 "song" => render::song(&ctx, rest),
+                 "notes" => render::notes(&ctx, rest),
+                 "beatbox" => render::beatbox(&ctx, rest),
+@@ -135,7 +137,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
+                 Some("es") => Lang::Es,
+                 Some("fi") => Lang::Fi,
+                 Some("pt") => Lang::Pt,
+-                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi or pt")),
++                Some("pl") => Lang::Pl,
++                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi, pt or pl")),
+             };
+             let dialect = match args.iter().position(|x| x == "--dialect") {
+                 None => None,
+diff --git a/crates/chimera-cli/src/render.rs b/crates/chimera-cli/src/render.rs
+index 4465706..5d38512 100644
+--- a/crates/chimera-cli/src/render.rs
++++ b/crates/chimera-cli/src/render.rs
+@@ -26,7 +26,7 @@ use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
+ use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
+ use chimera::phonetics::spanish::{Dialect, NEUTRO, SpanishG2P};
+ use chimera::phonetics::finnish;
+-use chimera::phonetics::{portuguese, turkish};
++use chimera::phonetics::{polish, portuguese, turkish};
+ use chimera::phonetics::{Intonation, Phrase, Plan, Syllable};
+ use chimera::voice::human_voice::{HumanVoice, SCOPE_POINTS, SourcePatch, VoiceTelemetry};
+ use std::io::Read;
+@@ -322,6 +322,20 @@ pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// Polish text through its spelling rules and the phrase planner.
++/// `render polish <out> ["Polski tekst."] [body]`
++pub fn polish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
++    let name = arg(a, 0, "out/polish");
++    let text = arg(a, 1, "Dzień dobry, jak się masz?");
++    let body_name = arg(a, 2, "male");
++    let s = say_phrases(&polish::to_phrases(text), body_name, false, Lang::Pl)?;
++    println!("{}", s.shown);
++    let file = wav_name(name);
++    ctx.write_wav(&file, &s.out)?;
++    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
++    Ok(())
++}
++
+ /// The demo songs, and a live-style key sequence. `render song [outdir] [body]`
+ pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let out_dir = arg(a, 0, "out/song");
+@@ -629,7 +643,7 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let breath_level = j["breathLevel"].as_f64();
+     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
+     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
+-    // ends, Latin script read as "lang" ("en", the default, "tr" or "es"), with "dialect" for Spanish
++    // ends, Latin script read as "lang" ("en", the default, "tr", "es", "fi", "pt" or "pl"), with "dialect" for Spanish
+     let lang = match j.get("lang") {
+         None => Lang::En,
+         Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
+diff --git a/crates/chimera-wasm/src/api.rs b/crates/chimera-wasm/src/api.rs
+index afbbd96..7b2f88d 100644
+--- a/crates/chimera-wasm/src/api.rs
++++ b/crates/chimera-wasm/src/api.rs
+@@ -15,7 +15,7 @@ use chimera::phonetics::english::EnglishG2P;
+ use chimera::phonetics::mandarin::MandarinLexicon;
+ use chimera::phonetics::spanish::SpanishG2P;
+ use chimera::phonetics::syllables::{Lang, lyrics_in};
+-use chimera::phonetics::{Segment, Syllable, finnish, ipa, phrases_in, portuguese, songs, turkish, vowel_data};
++use chimera::phonetics::{Segment, Syllable, finnish, ipa, phrases_in, polish, portuguese, songs, turkish, vowel_data};
+ use chimera::voice::human_airway::HumanAirway;
+ use serde_json::{Value, json};
+ use std::cell::RefCell;
+@@ -154,6 +154,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+                 }
+                 Lang::Fi => finnish::to_phrases(&text),
+                 Lang::Pt => portuguese::to_phrases(&text),
++                Lang::Pl => polish::to_phrases(&text),
+             };
+             to_json(&phrases)
+         }
+@@ -171,13 +172,14 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+                 }
+                 Lang::Fi => to_json(&finnish::word(&word)),
+                 Lang::Pt => to_json(&portuguese::word(&word)),
++                Lang::Pl => to_json(&polish::word(&word)),
+             }
+         }
+         "zhLoad" => {
+             st.mandarin.load(&arg::<String>(req, "text")?);
+             Ok(json!(true))
+         }
+-        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish or Brazilian Portuguese (`lang`, the
++        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish, Brazilian Portuguese or Polish (`lang`, the
+         // language of Latin-script words; unset: English), Korean, Russian, and Mandarin once its
+         // lexicon is loaded
+         "lyricsToSyllables" => {
+@@ -194,6 +196,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+         // Turkish and Finnish need no dictionary: their spelling rules are the G2P
+         "trPhrases" => to_json(&turkish::to_phrases(&arg::<String>(req, "text")?)),
+         "fiPhrases" => to_json(&finnish::to_phrases(&arg::<String>(req, "text")?)),
++        "plPhrases" => to_json(&polish::to_phrases(&arg::<String>(req, "text")?)),
+         // the language chooses the G2P: English with its dictionary, Turkish or Brazilian
+         // Portuguese with their spelling rules (one call for every language)
+         "phrases" => to_json(&phrases_in(
+diff --git a/crates/chimera/src/phonetics/mod.rs b/crates/chimera/src/phonetics/mod.rs
+index 3c02ab2..7a5934a 100644
+--- a/crates/chimera/src/phonetics/mod.rs
++++ b/crates/chimera/src/phonetics/mod.rs
+@@ -16,6 +16,7 @@ pub mod japanese;
+ pub mod korean;
+ pub mod mandarin;
+ pub mod planner;
++pub mod polish;
+ pub mod portuguese;
+ pub mod russian;
+ pub mod sing;
+@@ -32,6 +33,7 @@ pub fn phrases_in(text: &str, g2p: &english::EnglishG2P, lang: syllables::Lang)
+     match lang {
+         syllables::Lang::Tr => turkish::to_phrases(text),
+         syllables::Lang::Pt => portuguese::to_phrases(text),
++        syllables::Lang::Pl => polish::to_phrases(text),
+         syllables::Lang::Fi => finnish::to_phrases(text),
+         // Spanish with its neutral preset (the dialect is the browser's `g2pPhrases`)
+         syllables::Lang::Es => spanish::SpanishG2P::new().to_phrases(text),
+diff --git a/crates/chimera/src/phonetics/polish.rs b/crates/chimera/src/phonetics/polish.rs
+index 7d3b4e2..9a37bac 100644
+--- a/crates/chimera/src/phonetics/polish.rs
++++ b/crates/chimera/src/phonetics/polish.rs
+@@ -31,7 +31,8 @@
+ //! [w̃] glide some speakers add. Unstressed vowels don't reduce in Polish, so there are no weak
+ //! forms. Numbers are not read out yet.
+ 
+-use super::english::{Phrase, is_phrase_punct, split_keeping};
++use super::Phrase;
++use super::english::{is_phrase_punct, split_keeping};
+ use super::mandarin::MandarinLexicon;
+ use super::syllables::{FrontEnd, Lang, lyrics_in};
+ use super::{Intonation, Segment, Syllable};
+diff --git a/crates/chimera/src/phonetics/syllables.rs b/crates/chimera/src/phonetics/syllables.rs
+index a9a2722..d9dce0f 100644
+--- a/crates/chimera/src/phonetics/syllables.rs
++++ b/crates/chimera/src/phonetics/syllables.rs
+@@ -8,7 +8,8 @@
+ //! and the spelling is split to match for display ("twin-kle"). Hangul words go to
+ //! [`super::korean`], one syllable per block, Cyrillic words to [`super::russian`], kana to
+ //! [`super::japanese`], one mora per note. Latin script is English unless the player chooses
+-//! Turkish or Spanish ([`Lang`], [`super::turkish`], [`super::spanish`]): the script can't tell
++//! Turkish, Spanish, Finnish, Brazilian Portuguese or Polish ([`Lang`], [`super::turkish`],
++//! [`super::spanish`], [`super::finnish`], [`super::portuguese`], [`super::polish`]): the script can't tell
+ //! them apart. Typed hyphens force syllable breaks; a lone "-" (or "~") holds the previous vowel
+ //! onto the next note (melisma), as in vocaloid editors.
+ 
+@@ -20,6 +21,7 @@ use super::korean::Korean;
+ use super::mandarin::{Mandarin, MandarinLexicon, Pinyin};
+ use super::russian::Russian;
+ use super::finnish::Finnish;
++use super::polish::Polish;
+ use super::turkish::Turkish;
+ use super::planner::is_vowel;
+ use super::portuguese::Portuguese;
+@@ -564,11 +566,13 @@ pub enum Lang {
+     Es,
+     Fi,
+     Pt,
++    Pl,
+ }
+ 
+ /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
+ /// pinyin (only words with tones; before the Latin-script language, which shares its alphabet),
+-/// English (`g2p`), Turkish, Spanish or Finnish, Korean, Russian, Japanese kana, and Mandarin with
++/// English (`g2p`), Turkish, Spanish, Finnish, Brazilian Portuguese or Polish (no pinyin
++/// with Polish, whose ó is a tone mark), Korean, Russian, Japanese kana, and Mandarin with
+ /// its lexicon (empty: Han characters are skipped). The one list the app, the wasm engine and the
+ /// CLI all read lyrics through, so a new front end can't be missing from one of them.
+ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
+@@ -588,5 +592,8 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang:
+             out
+         }
+         Lang::Pt => read_lyrics(text, &[&Pinyin, &Portuguese, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
++        // no pinyin: ó is both a Polish letter and a tone mark, and pinyin's scan stops at ł or ź,
++        // so it took "pó" from "pół" and "późno"
++        Lang::Pl => read_lyrics(text, &[&Polish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+     }
+ }
+diff --git a/crates/chimera/tests/polish.rs b/crates/chimera/tests/polish.rs
+index 9fb0f31..b37aa26 100644
+--- a/crates/chimera/tests/polish.rs
++++ b/crates/chimera/tests/polish.rs
+@@ -322,7 +322,7 @@ fn polish_lyrics_plan_as_a_song() {
+     let syl = lyrics_to_syllables("Sto lat, sto lat, niech żyje, żyje nam.");
+     let notes: Vec<SungNote> = syl.iter().enumerate().map(|(i, s)| SungNote { midi: 60.0 + (i % 5) as f64, beats: 1.0, syl: s.clone() }).collect();
+     let bpm = 100.0;
+-    let plan = plan_song(&notes, &SongOptions { body: BodyMix::FEMALE, bpm, t0: 0.35, vibrato: 35.0 });
++    let plan = plan_song(&notes, &SongOptions { body: BodyMix::FEMALE, bpm, t0: 0.35, vibrato: 35.0, ..Default::default() });
+     assert!(plan.end > 0.35 + notes.len() as f64 * 60.0 / bpm - 0.2, "{}", plan.end);
+     assert!(plan.segments.iter().any(|s| s.ipa == "ɨ"));
+ }
+diff --git a/docs/language-front-ends.md b/docs/language-front-ends.md
+index 8db59b3..7d476dd 100644
+--- a/docs/language-front-ends.md
++++ b/docs/language-front-ends.md
+@@ -37,6 +37,7 @@ Korean and Mandarin need (`ɕ ʑ tɕ dʑ tʂ dʐ ɥ`, step 3), aspiration as the
+ | Latin, when chosen | Spanish | nothing: spelling rules, written stress and dialect presets | `phonetics/spanish.rs` |
+ | Latin, when chosen | Finnish | nothing: phonemic spelling rules, initial stress ([finnish.md](finnish.md)) | `phonetics/finnish.rs` |
+ | Latin, when chosen | Brazilian Portuguese | nothing: spelling rules, stress by rule ([portuguese.md](portuguese.md)) | `phonetics/portuguese.rs` |
++| Latin, when chosen | Polish | nothing: spelling rules, stress by rule ([polish.md](polish.md)) | `phonetics/polish.rs` |
+ 
+ The router (`read_lyrics` in `syllables.rs`) sends each word to the front end whose script it is
+ in, so a line can mix them (`我爱你 hello 빵야 nǐhǎo`). It also handles what every language
+@@ -44,8 +45,9 @@ shares: melisma marks (`-` or `~` alone after a word, punctuation allowed after
+ phrase punctuation (ASCII and full-width `，。！？`) and word ends.
+ 
+ Script can't tell Latin-script languages apart, so the player chooses which front end reads Latin
+-script: English unless Turkish, Spanish or Finnish is chosen (`Lang` in `syllables.rs`; EN/TR/ES/FI
+-in Speak and Sing). Toned pinyin and the other scripts are routed as before whichever is chosen.
++script: English unless Turkish, Spanish, Finnish, Brazilian Portuguese or Polish is chosen (`Lang` in
++`syllables.rs`; EN/TR/ES/FI/PT/PL in Speak and Sing). The other scripts are routed as before whichever
++is chosen, and so is toned pinyin, except in Polish, whose ó is a tone mark too.
+ 
+ Pinyin and English share the Latin alphabet, so a front end may **decline** a word it scanned
+ (`FrontEnd::claims`). The others then read that word as they would without it, and the one that
+@@ -446,8 +448,8 @@ three of four comparisons.
+ ## Not yet
+ 
+ - **More language choices.** Routing by script can't tell German from English, or Cantonese and
+-  Japanese from Mandarin, so Latin text is English unless it is toned pinyin, Turkish, Spanish or
+-  Finnish is chosen, and Han characters are Mandarin (which leaves a Japanese kanji nowhere to go
++  Japanese from Mandarin, so Latin text is English unless it is toned pinyin, Turkish, Spanish,
++  Finnish, Portuguese or Polish is chosen, and Han characters are Mandarin (which leaves a Japanese kanji nowhere to go
+   but Mandarin's reading). Each new Latin-script language joins `Lang`, the one language setting (#40).
+ - **Bends on live notes:** a key pressed in Sing or a note from the plugin (`plan_note_on`) sings
+   the note's pitch.
+diff --git a/src/song/tunes.ts b/src/song/tunes.ts
+index c540189..f19a3f0 100644
+--- a/src/song/tunes.ts
++++ b/src/song/tunes.ts
+@@ -26,10 +26,10 @@ export const SONG_LANG: Readonly<Record<string, SongLang>> = {
+   "送别": "zh",
+ };
+ 
+-/** the languages EN/TR/ES/FI/PT chooses between (a Lang added to the engine must be added here too) */
+-const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, pt: true };
++/** the languages EN/TR/ES/FI/PT/PL chooses between (a Lang added to the engine must be added here too) */
++const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, pt: true, pl: true };
+ 
+-/** whether a song's language is one EN/TR/ES/FI/PT chooses (picking the song sets it) */
++/** whether a song's language is one EN/TR/ES/FI/PT/PL chooses (picking the song sets it) */
+ export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
+ 
+ export interface Tune {
+@@ -134,6 +134,7 @@ const LANG_NAMES: Record<SongLang, string> = {
+   es: "Spanish",
+   fi: "Finnish",
+   pt: "Portuguese",
++  pl: "Polish",
+   zh: "Mandarin",
+   ja: "Japanese",
+   ko: "Korean",
+diff --git a/src/ui/components/LangPick.tsx b/src/ui/components/LangPick.tsx
+index aa80600..43b7cba 100644
+--- a/src/ui/components/LangPick.tsx
++++ b/src/ui/components/LangPick.tsx
+@@ -8,6 +8,7 @@ const LANGS: { value: Lang; label: string; name: string }[] = [
+   { value: "es", label: "ES", name: "Spanish" },
+   { value: "fi", label: "FI", name: "Finnish" },
+   { value: "pt", label: "PT", name: "Portuguese" },
++  { value: "pl", label: "PL", name: "Polish" },
+ ];
+ 
+ const DIALECT_LABELS: { value: DialectPreset; label: string }[] = [
+diff --git a/src/ui/components/SpeakPanel.tsx b/src/ui/components/SpeakPanel.tsx
+index 46dd840..c3bdb82 100644
+--- a/src/ui/components/SpeakPanel.tsx
++++ b/src/ui/components/SpeakPanel.tsx
+@@ -23,6 +23,7 @@ const EXAMPLES: Record<Lang, string[]> = {
+   es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
+   fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
+   pt: ["Boa noite. O português do Brasil já fala.", "Cada som aqui é ar a mover-se numa garganta.", "A rápida raposa marrom salta sobre o cão preguiçoso.", "Feliz, comum, aqui: a vida no Brasil é calma."],
++  pl: ["Dzień dobry, jak się masz?", "Dziękuję bardzo.", "Czy mówisz po polsku?", "Trzej szczęśliwi chłopcy grzybów szukają w trzcinie."],
+ };
+ 
+ // IPA pulmonic consonant chart (rows = manner, columns = place); empty cells are null
+diff --git a/src/ui/singing.ts b/src/ui/singing.ts
+index 7581c7d..5411a97 100644
+--- a/src/ui/singing.ts
++++ b/src/ui/singing.ts
+@@ -35,7 +35,7 @@ export const roll: { notes: RollNote[] } = { notes: [] };
+ 
+ export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
+ /** the opening words in each language (choosing the other language swaps one for the other) */
+-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pt: "Olá, sou uma voz feita de ar." };
++const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pt: "Olá, sou uma voz feita de ar.", pl: "Dzień dobry, jestem głosem zrobionym z powietrza." };
+ 
+ /**
+  * The breath Sing can take at a phrase end inside the tune (s, from the end of one phrase's sound
+@@ -118,7 +118,7 @@ export function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tu
+     if (!k) return d;
+     return {
+       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
+-      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" || k.lang === "pt" ? k.lang : d.lang,
++      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" || k.lang === "pt" || k.lang === "pl" ? k.lang : d.lang,
+       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
+       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
+       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
+@@ -592,7 +592,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
+   stopSinging();
+   const token = demoToken;
+   await ready?.();
+-  // Turkish reads by rule: no English dictionary to wait for
++  // Turkish and Polish read by rule: no English dictionary to wait for
+   if (useSing.getState().lang === "en")
+     try {
+       await g2p.load();
+diff --git a/src/ui/speech.ts b/src/ui/speech.ts
+index c161fee..1bfca89 100644
+--- a/src/ui/speech.ts
++++ b/src/ui/speech.ts
+@@ -5,7 +5,7 @@
+ import { create } from "zustand";
+ import { inPlugin } from "../audio/pluginBridge.ts";
+ import type { BodyMix } from "../wasm/types.ts";
+-import { EnglishG2P, MandarinLexicon, finnishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
++import { EnglishG2P, MandarinLexicon, finnishPhrases, polishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
+ import { tokenizeIpa } from "../wasm/engine.ts";
+ import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
+ import { engine } from "../audio/AudioEngine.ts";
+@@ -98,6 +98,7 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; di
+   if (o.ipa) phrases = ipaToPhrases(text);
+   else if (o.lang === "tr") phrases = turkishPhrases(text);
+   else if (o.lang === "fi") phrases = finnishPhrases(text);
++  else if (o.lang === "pl") phrases = polishPhrases(text);
+   else {
+     if (o.lang !== "es" && o.lang !== "pt") {
+       try {
+diff --git a/src/wasm/engine.ts b/src/wasm/engine.ts
+index 650a407..fb87a87 100644
+--- a/src/wasm/engine.ts
++++ b/src/wasm/engine.ts
+@@ -163,7 +163,7 @@ export class MandarinLexicon {
+ 
+ /**
+  * Lyrics → sung syllables through the built-in front ends: pinyin, the Latin-script language
+- * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish or Spanish), Korean, Russian,
++ * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish, Spanish, Finnish, Portuguese or Polish), Korean, Russian,
+  * and Mandarin once its lexicon is loaded.
+  */
+ export function lyricsToSyllables(text: string, lang: Lang = "en", dialect?: DialectPreset): Syllable[] {
+@@ -195,6 +195,14 @@ export function finnishPhrases(text: string): Phrase[] {
+   return call("fiPhrases", { text });
+ }
+ 
++/**
++ * Polish text → phrases of segments, by its spelling rules like Turkish
++ * (crates/chimera/src/phonetics/polish.rs).
++ */
++export function polishPhrases(text: string): Phrase[] {
++  return call("plPhrases", { text });
++}
++
+ // ------------------------------------------------------------------ planning
+ 
+ export interface PlanOptions {
+diff --git a/src/wasm/types.ts b/src/wasm/types.ts
+index b7a03c0..261f0b5 100644
+--- a/src/wasm/types.ts
++++ b/src/wasm/types.ts
+@@ -206,9 +206,9 @@ export interface Plan {
+ }
+ 
+ /** The language Latin-script words are read in: their script can't tell English, Turkish, Spanish,
+- *  Finnish and Brazilian Portuguese apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
++ *  Finnish, Brazilian Portuguese and Polish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
+  *  their own front ends. */
+-export type Lang = "en" | "tr" | "es" | "fi" | "pt";
++export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl";
+ 
+ export interface Phrase {
+   segments: Segment[];

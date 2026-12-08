@@ -1,0 +1,373 @@
+diff --git a/src/ui/components/SingPanel.tsx b/src/ui/components/SingPanel.tsx
+index e688114..e93c03d 100644
+--- a/src/ui/components/SingPanel.tsx
++++ b/src/ui/components/SingPanel.tsx
+@@ -1,10 +1,10 @@
+ import { useEffect, useRef, useState } from "react";
+ import { inPlugin } from "../../audio/pluginBridge.ts";
+ import { useStore } from "../store.ts";
+-import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary } from "../singing.ts";
++import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary, LIVE_TUNE, onSingNoteOn } from "../singing.ts";
+ import { TUNE_MENU } from "../../song/tunes.ts";
+ import { engine } from "../../audio/AudioEngine.ts";
+-import { canRecord, Clip } from "../../song/record.ts";
++import { canRecord, Clip, recording as clipRecording } from "../../song/record.ts";
+ import { mouthWords } from "../mouthWords.ts";
+ import { V } from "../colors.ts";
+ import { Keys, MidiButton, VoicesButton } from "./Keys.tsx";
+@@ -149,10 +149,13 @@ function SongControls() {
+   );
+ }
+ 
++type LiveRec = "idle" | "arming" | "armed" | "recording";
++
+ /**
+  * Sing's main button: sing the lyrics to the chosen tune, or stop. A song getting ready (audio
+  * starting, the dictionary loading) counts as playing: Stop cancels it, and choosing another tune
+  * replaces it. Record video sings it again into a clip of the face screen (Share and Save once it's done).
++ * Choosing Live turns the main button into live video recording for on-screen keys, computer keys, or MIDI.
+  */
+ function SingActions() {
+   const start = useStore((s) => s.start);
+@@ -161,22 +164,36 @@ function SingActions() {
+   const setTune = useSing((s) => s.setTune);
+   const [pending, setPending] = useState(false);
+   const [recording, setRecording] = useState(false);
++  const [liveRec, setLiveRecState] = useState<LiveRec>("idle");
++  const liveRecRef = useRef<LiveRec>("idle");
++  const setLiveRec = (next: LiveRec) => {
++    liveRecRef.current = next;
++    setLiveRecState(next);
++  };
+   const [clip, setClip] = useState<{ file: File; url: string } | null>(null);
+   /** bumped by every start and stop: a start still waiting no longer counts */
+   const request = useRef(0);
+   /** bumped by every Record video: a clip still being finished for an earlier one isn't offered */
+   const take = useRef(0);
++  /** take number belonging to the active live recording */
++  const liveTake = useRef(0);
+   /** the clip recording now, if any (one at a time) */
+   const recorder = useRef<Clip | null>(null);
++
++  const liveMode = tune === LIVE_TUNE;
++  const tuneOptions = [{ value: LIVE_TUNE, label: "Live" }, ...TUNE_MENU.map(({ tune: t, group }) => ({ value: t.id, label: t.name, group }))];
++
+   // the audio must be running: if it failed to start, nothing is planned and the error shows
+   const ready = async () => {
+     await start();
+     if (!useStore.getState().started) throw new Error("no audio");
+   };
+   const drop = () => {
++    clipRecording.armed = false;
+     recorder.current?.cancel();
+     recorder.current = null;
+     setRecording(false);
++    setLiveRec("idle");
+   };
+   // the clip's life is the tune's run: it starts as the tune is sent (never for a start that was
+   // cancelled), is saved when it's sung to the end, and goes when it's stopped from anywhere
+@@ -222,37 +239,164 @@ function SingActions() {
+     stopSinging(); // its run's onStop drops the clip
+     drop();
+   };
++  const armLive = () => {
++    if (!canRecord()) return;
++    const n = ++request.current;
++    const k = ++take.current;
++    liveTake.current = k;
++    drop();
++    stopSinging();
++    useSing.getState().setCursor(0);
++    setClip(null);
++    ensureDictionary();
++    if (useStore.getState().started && engine.level() < 0.003 && engine.recordStream()) {
++      clipRecording.armed = true;
++      setLiveRec("armed");
++      return;
++    }
++    setLiveRec("arming");
++    void (async () => {
++      try {
++        await ready();
++        if (engine.level() >= 0.003) await engine.quiet();
++      } catch {
++        if (request.current === n) drop();
++        return;
++      }
++      if (request.current !== n) return;
++      if (!engine.recordStream()) {
++        drop();
++        return;
++      }
++      clipRecording.armed = true;
++      setLiveRec("armed");
++    })();
++  };
++  const startLiveClip = () => {
++    const state = liveRecRef.current;
++    if (state !== "armed" && !(state === "arming" && useStore.getState().started)) return;
++    if (state === "arming") request.current++;
++    const face = () => document.querySelector<HTMLCanvasElement>(".screen.left canvas");
++    const audio = engine.recordStream();
++    if (!face() || !audio) {
++      drop();
++      return;
++    }
++    const k = liveTake.current;
++    // disarm synchronously before constructing Clip so chord notes cannot spawn two recorders
++    liveRecRef.current = "recording";
++    let c: Clip;
++    try {
++      c = new Clip(face, audio, () => {
++        if (recorder.current === c) {
++          recorder.current = null;
++          setLiveRec("idle");
++        }
++      });
++    } catch (e) {
++      console.warn("Record video:", e);
++      drop();
++      return;
++    } finally {
++      clipRecording.armed = false;
++    }
++    if (liveTake.current !== k) {
++      c.cancel();
++      return;
++    }
++    recorder.current = c;
++    setLiveRec("recording");
++  };
++  const finishLive = () => {
++    const c = recorder.current;
++    if (!c || liveRecRef.current !== "recording") return;
++    const k = liveTake.current;
++    request.current++;
++    recorder.current = null;
++    setLiveRec("idle");
++    stopSinging();
++    c.stop("chimera-live")
++      .then((file) => take.current === k && setClip({ file, url: URL.createObjectURL(file) }))
++      .catch((e) => console.warn("Record video:", e));
++  };
++  const cancelLive = () => {
++    request.current++;
++    take.current++;
++    drop();
++  };
++  useEffect(() => onSingNoteOn(() => startLiveClip()), []);
++  useEffect(
++    () =>
++      engine.onRebuilt(() => {
++        if (liveRecRef.current !== "idle") cancelLive();
++      }),
++    [],
++  );
+   useEffect(() => () => void (clip && URL.revokeObjectURL(clip.url)), [clip]);
+   // leaving Sing: nothing still starting may begin a clip, and one recording goes
+   useEffect(
+     () => () => {
+       request.current++;
+       take.current++;
++      clipRecording.armed = false;
++      liveRecRef.current = "idle";
+       recorder.current?.cancel();
+       recorder.current = null;
+     },
+     [],
+   );
+-  const press = () => (playing || pending ? stop() : sing(tune));
++  const liveWaiting = liveRec === "arming" || liveRec === "armed";
++  const liveRecording = liveRec === "recording";
++  const press = () => {
++    if (liveMode) {
++      if (liveRecording) finishLive();
++      else if (liveRec === "idle") armLive();
++      return;
++    }
++    if (playing || pending) stop();
++    else sing(tune);
++  };
+   const share = clip && typeof navigator.canShare === "function" && navigator.canShare({ files: [clip.file] });
+   return (
+     <ActionBar label="Song" onSpace={press}>
+-      <PrimaryButton label="Sing" playing={(!!playing || pending) && !recording} busy={recording ? "Recording…" : null} onClick={press} />
++      {liveMode ? (
++        <PrimaryButton
++          label="Record video"
++          icon="breath"
++          playing={liveRecording}
++          busy={!canRecord() ? "Live" : liveWaiting ? "Play a note…" : null}
++          title={liveRecording ? "Stop and finish this video clip" : "Wait for your first note, then record the face into a video"}
++          onClick={press}
++        />
++      ) : (
++        <PrimaryButton label="Sing" playing={(!!playing || pending) && !recording} busy={recording ? "Recording…" : null} onClick={press} />
++      )}
+       <Menu
+         label="Tune"
+         icon="note"
+         value={tune}
+-        options={TUNE_MENU.map(({ tune: t, group }) => ({ value: t.id, label: t.name, group }))}
++        options={tuneOptions}
+         onChange={(id) => {
++          if (id === LIVE_TUNE) {
++            stop();
++            setTune(id);
++            return;
++          }
++          if (liveRecRef.current !== "idle") cancelLive();
+           setTune(id);
+           if ((playing || pending) && !recording) sing(id);
+         }}
+       />
+-      {canRecord() && (
++      {!liveMode && canRecord() && (
+         <Chip toggle={false} onClick={() => (recording ? stop() : sing(tune, true))} title="Sing it again and record the face into a video">
+           {recording ? "Cancel" : "Record video"}
+         </Chip>
+       )}
++      {liveMode && (liveWaiting || liveRecording) && (
++        <Chip toggle={false} onClick={cancelLive} title="Discard this recording">
++          Cancel
++        </Chip>
++      )}
+       {clip && share && (
+         <Chip toggle={false} tone="amber" onClick={() => void navigator.share({ files: [clip.file] }).catch(() => {})}>
+           Share
+diff --git a/src/ui/singing.ts b/src/ui/singing.ts
+index df00534..a97537a 100644
+--- a/src/ui/singing.ts
++++ b/src/ui/singing.ts
+@@ -69,6 +69,9 @@ interface SingState {
+   setKey: (semitones: number) => void;
+ }
+ 
++/** Synthetic Tune id for live performance in Sing mode (not in TUNES). */
++export const LIVE_TUNE = "live";
++
+ const KEPT = "chimera-sing";
+ 
+ /**
+@@ -99,6 +102,8 @@ export const DEFAULT_VIBRATO = 35;
+ 
+ /** the player's words and their language while a demo song's are in the lyrics */
+ let ownWords: { lyrics: string; lang: Lang } | null = null;
++/** last non-Live tune chosen, persisted if the user leaves on Live */
++let lastTune = atLoad.tune;
+ 
+ export const useSing = create<SingState>((set, get) => ({
+   lyrics: atLoad.lyrics,
+@@ -165,6 +170,7 @@ export const useSing = create<SingState>((set, get) => ({
+       get().setLyrics(ownWords.lyrics);
+       ownWords = null;
+     }
++    if (id !== LIVE_TUNE) lastTune = id;
+     set({ tune: id });
+   },
+   setTempo: (x) => set({ tempo: x }),
+@@ -175,7 +181,7 @@ useSing.subscribe((s, p) => {
+   if (inPlugin) return;
+   if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
+   try {
+-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune, tempo: s.tempo, key: s.key }));
++    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key }));
+   } catch {
+     // not kept: the session still works
+   }
+@@ -401,6 +407,14 @@ export function clearPluginNotes(): void {
+   seenVoices = [];
+ }
+ 
++const liveNoteListeners = new Set<(midi: number, velocity: number) => void>();
++
++/** Called synchronously right before a live sung note (MIDI or keys) starts sounding. */
++export function onSingNoteOn(l: (midi: number, velocity: number) => void): () => void {
++  liveNoteListeners.add(l);
++  return () => liveNoteListeners.delete(l);
++}
++
+ /**
+  * A key: the next syllable at its pitch, on the voice the rules give it (`VoiceAlloc`). With more
+  * than one voice, a note on a free voice within 50 ms of the note before sings that note's
+@@ -409,6 +423,7 @@ export function clearPluginNotes(): void {
+  */
+ export function singNoteOn(midi: number, velocity: number, body: BodyMix): void {
+   stopDemo();
++  for (const l of [...liveNoteListeners]) l(midi, velocity);
+   const at = now();
+   let v = alloc.pick(midi);
+   const together = chord && alloc.count > 1 && !alloc.busy(v) && at - chord.at < CHORD_WINDOW ? chord : null;
+diff --git a/tests/singing-live.test.ts b/tests/singing-live.test.ts
+index 56f27b5..fa378a0 100644
+--- a/tests/singing-live.test.ts
++++ b/tests/singing-live.test.ts
+@@ -61,7 +61,7 @@ const engineStub = new Proxy(
+   { get: (t, k) => (k in t ? t[k as string] : () => {}), set: (t, k, v) => ((t[k as string] = v), true) },
+ );
+ mock.module("../src/audio/AudioEngine.ts", () => ({ engine: engineStub }));
+-const { useSing, singNoteOn, singNoteOff, playTune, stopSinging, tickSinging, setVoiceCount, roll, alloc } = await import("../src/ui/singing.ts");
++const { useSing, singNoteOn, singNoteOff, playTune, stopSinging, tickSinging, setVoiceCount, roll, alloc, LIVE_TUNE, onSingNoteOn } = await import("../src/ui/singing.ts");
+ const gesturesOf = () => voice.score();
+ /** breath the score is giving now (strength-weighted activation of breath gestures) */
+ const breathNow = () => {
+@@ -399,6 +399,50 @@ describe("Sing mode, live keys", () => {
+     run(0.08);
+     expect(breathNow()).toBeLessThan(0.01);
+   });
++
++  test("Live tune never plays a built-in melody, preserves lyrics, and onSingNoteOn only fires on live notes", async () => {
++    const { TUNES } = await import("../src/song/tunes.ts");
++    voice = new WasmVoice(FS);
++    const sing = useSing.getState;
++    let scheduled = 0;
++    const schedule = engineStub.schedule as typeof fakeEngine.schedule;
++    engineStub.schedule = (plan: { gestures: Gesture[] }) => (scheduled++, schedule(plan));
++
++    sing().setTune("joyful");
++    sing().setLang("tr");
++    sing().setLyrics("kendi sözlerim");
++    const song = TUNES.find((t) => t.lyrics !== undefined && /^[ -~\s]*$/.test(t.lyrics))!;
++    sing().setTune(song.id);
++    expect(sing().lyrics).toBe(song.lyrics!);
++
++    // choosing Live gives back the player's own lyrics and language, and playTune refuses it
++    sing().setTune(LIVE_TUNE);
++    expect(sing().tune).toBe(LIVE_TUNE);
++    expect(sing().lang).toBe("tr");
++    expect(sing().lyrics).toBe("kendi sözlerim");
++    expect(await playTune(LIVE_TUNE, MALE, () => Promise.resolve())).toBe(false);
++    expect(scheduled).toBe(0);
++    expect(sing().playing).toBeNull();
++
++    // onSingNoteOn fires synchronously for live notes only, and stops when unsubscribed
++    const seen: [number, number][] = [];
++    const off = onSingNoteOn((m, v) => seen.push([m, v]));
++    await playTune("joyful", MALE, () => Promise.resolve());
++    expect(seen).toEqual([]);
++    stopSinging();
++    singNoteOn(57, 100, MALE);
++    expect(seen).toEqual([[57, 100]]);
++    singNoteOff(57, MALE);
++    off();
++    singNoteOn(59, 80, MALE);
++    expect(seen).toEqual([[57, 100]]);
++    singNoteOff(59, MALE);
++
++    engineStub.schedule = schedule;
++    sing().setLang("en");
++    sing().setTune("dreamy");
++    sing().setLyrics("Hello there");
++  });
+ });
+ 
+ describe("Sing mode, a chord of voices", () => {
+@@ -407,6 +451,8 @@ describe("Sing mode, a chord of voices", () => {
+     voice = new WasmVoice(FS);
+     others = Array.from({ length: n - 1 }, () => new WasmVoice(FS));
+     setVoiceCount(n);
++    // fresh voice ages, whatever the tests before left (voice 0 takes the first key)
++    alloc.clear();
+     useSing.getState().setVibrato(0);
+   };
+   /** Render `sec` seconds of every voice; each one's f0 and voicing over the last 40 %. */

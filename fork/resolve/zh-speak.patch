@@ -1,0 +1,396 @@
+diff --git a/crates/chimera-cli/src/main.rs b/crates/chimera-cli/src/main.rs
+index 516cbba..135a489 100644
+--- a/crates/chimera-cli/src/main.rs
++++ b/crates/chimera-cli/src/main.rs
+@@ -21,6 +21,7 @@ usage: chimera <command> [args] [--float]
+   render text    <out> [\"English text.\"] [male|female|child]
+   render turkish <out> [\"Türkçe metin.\"] [male|female|child]
+   render spanish <out> [\"Texto español.\"] [male|female|child] [--dialect neutro|rioplatense|castellano]
++  render mandarin <out> [\"你好。\"] [male|female|child]
+   render finnish <out> [\"Suomenkielinen teksti.\"] [male|female|child]
+   render portuguese <out> [\"Texto brasileiro.\"] [male|female|child]
+   render polish  <out> [\"Polski tekst.\"] [male|female|child]
+@@ -116,6 +117,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
+                 "text" => render::text(&ctx, rest),
+                 "turkish" => render::turkish(&ctx, rest),
+                 "spanish" => render::spanish(&ctx, rest),
++                "mandarin" => render::mandarin(&ctx, rest),
+                 "finnish" => render::finnish(&ctx, rest),
+                 "portuguese" => render::portuguese(&ctx, rest),
+                 "polish" => render::polish(&ctx, rest),
+diff --git a/crates/chimera-cli/src/render.rs b/crates/chimera-cli/src/render.rs
+index 3d61578..b9a3f38 100644
+--- a/crates/chimera-cli/src/render.rs
++++ b/crates/chimera-cli/src/render.rs
+@@ -343,7 +343,7 @@ pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let text = arg(a, 1, "你好，我是中国人。");
+     let body_name = arg(a, 2, "male");
+     let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+-    let s = say_phrases(&chimera::phonetics::mandarin::to_phrases(text, &g2p()?, &lex), body_name, false)?;
++    let s = say_phrases(&chimera::phonetics::mandarin::to_phrases(text, &g2p()?, &lex), body_name, false, Lang::Zh)?;
+     println!("{}", s.shown);
+     let file = wav_name(name);
+     ctx.write_wav(&file, &s.out)?;
+diff --git a/crates/chimera-wasm/src/api.rs b/crates/chimera-wasm/src/api.rs
+index 7b2f88d..cde3e4a 100644
+--- a/crates/chimera-wasm/src/api.rs
++++ b/crates/chimera-wasm/src/api.rs
+@@ -155,6 +155,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+                 Lang::Fi => finnish::to_phrases(&text),
+                 Lang::Pt => portuguese::to_phrases(&text),
+                 Lang::Pl => polish::to_phrases(&text),
++                Lang::Zh => chimera::phonetics::mandarin::to_phrases(&text, &st.g2p, &st.mandarin),
+             };
+             to_json(&phrases)
+         }
+@@ -163,7 +164,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+             let reduce = arg::<Option<bool>>(req, "reduce")?.unwrap_or(true);
+             let lang = arg::<Option<Lang>>(req, "lang")?.unwrap_or_default();
+             match lang {
+-                Lang::En => to_json(&st.g2p.word(&word, reduce)),
++                Lang::En | Lang::Zh => to_json(&st.g2p.word(&word, reduce)),
+                 Lang::Tr => to_json(&turkish::word(&word, true)),
+                 Lang::Es => {
+                     let mut es = SpanishG2P::new();
+@@ -204,6 +205,8 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+             &st.g2p,
+             arg::<Option<Lang>>(req, "lang")?.unwrap_or_default(),
+         )),
++        // Mandarin speech: Han characters once the lexicon is loaded, toned pinyin, English words
++        "zhPhrases" => to_json(&chimera::phonetics::mandarin::to_phrases(&arg::<String>(req, "text")?, &st.g2p, &st.mandarin)),
+         // ---------------------------------------------------------------- creatures
+         "creaturePreview" => {
+             let id: String = arg(req, "id")?;
+diff --git a/crates/chimera/src/phonetics/mandarin.rs b/crates/chimera/src/phonetics/mandarin.rs
+index 893d9e2..a20686e 100644
+--- a/crates/chimera/src/phonetics/mandarin.rs
++++ b/crates/chimera/src/phonetics/mandarin.rs
+@@ -21,7 +21,7 @@
+ //! English.
+ 
+ use super::syllables::{FrontEnd, Lang, WordSource, lyrics_in};
+-use super::english::Phrase;
++use super::Phrase;
+ use super::{Intonation, Segment, Syllable};
+ use std::collections::HashMap;
+ 
+diff --git a/crates/chimera/src/phonetics/mod.rs b/crates/chimera/src/phonetics/mod.rs
+index 08f760a..dab148b 100644
+--- a/crates/chimera/src/phonetics/mod.rs
++++ b/crates/chimera/src/phonetics/mod.rs
+@@ -38,6 +38,9 @@ pub fn phrases_in(text: &str, g2p: &english::EnglishG2P, lang: syllables::Lang)
+         // Spanish with its neutral preset (the dialect is the browser's `g2pPhrases`)
+         syllables::Lang::Es => spanish::SpanishG2P::new().to_phrases(text),
+         syllables::Lang::En => g2p.to_phrases(text),
++        // Mandarin with no lexicon here: toned pinyin is read, Han characters need
++        // `mandarin::to_phrases` with a loaded one (the browser's `zhPhrases`)
++        syllables::Lang::Zh => mandarin::to_phrases(text, g2p, &mandarin::MandarinLexicon::new()),
+     }
+ }
+ 
+diff --git a/crates/chimera/src/phonetics/planner.rs b/crates/chimera/src/phonetics/planner.rs
+index bba8bed..73b49c4 100644
+--- a/crates/chimera/src/phonetics/planner.rs
++++ b/crates/chimera/src/phonetics/planner.rs
+@@ -326,6 +326,8 @@ pub struct TimedSegment<'a> {
+     pub breathy: Option<bool>,
+     pub lateral_release: bool,
+     pub glide: Option<f64>,
++    pub tone: Option<u8>,
++    pub word_end: bool,
+ }
+ 
+ /// What [`plan_timed`] returns besides the gestures.
+@@ -354,6 +356,8 @@ struct Seg<'a> {
+     lateral_release: bool,
+     /// a glide off the vowel before it, reached over this long (s): see `Segment::glide`
+     glide: Option<f64>,
++    tone: Option<u8>,
++    word_end: bool,
+ }
+ 
+ /// glottal abduction of breathy voice: /ɦ/'s, a gap the folds still vibrate across
+@@ -456,6 +460,8 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
+             breathy: s.breathy,
+             lateral_release: s.lateral_release,
+             glide: s.glide,
++            tone: s.tone,
++            word_end: s.word_end == Some(true),
+         }
+     });
+     let mut gestures = Vec::new();
+@@ -485,10 +491,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
+             };
+             for (i, p) in parts.iter().enumerate() {
+                 let dur = base * shares.get(i).copied().unwrap_or(1.0);
+-                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, short_ramp: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, lateral_release: false, glide: None });
++                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, short_ramp: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, lateral_release: false, glide: None, tone: s.tone, word_end: s.word_end && i + 1 == parts.len() });
+             }
+         } else {
+-            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release, glide: s.glide });
++            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release, glide: s.glide, tone: s.tone, word_end: s.word_end });
+         }
+     }
+     for s in segs.iter_mut() {
+@@ -784,9 +790,37 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
+             nuclear = i as isize;
+         }
+     }
++    // lexical tones (Mandarin): the last toned syllable is the phrase's end (a full third tone)
++    let last_toned = v_idx.iter().rev().find(|&&i| segs[i].tone.is_some()).copied();
++    let mut prev_tone: Option<u8> = None;
+     for (n, &i) in v_idx.iter().enumerate() {
+         let s = &segs[i];
+         let Span { t0, t1 } = times[i];
++        if let Some(tone) = s.tone {
++            // a diphthong's later halves are the same syllable: drawn with its first
++            if s.glide_from {
++                continue;
++            }
++            // the syllable's voiced rhyme: to its word end (the vowel's halves, a nasal coda)
++            let mut e = i;
++            while e + 1 < segs.len() && !segs[e].word_end {
++                e += 1;
++            }
++            let end_t = times[e].t1;
++            // and its onset: a voiced initial (m n l r) already says the tone
++            let mut k = i;
++            while k > 0 && !segs[k - 1].word_end && segs[k - 1].vowel.is_none() {
++                k -= 1;
++            }
++            let start = times[k].t0;
++            let decl = 1.0 - 0.1 * (t0 - o.t0) / total;
++            let last = Some(i) == last_toned;
++            let question = last && o.intonation == Some(Intonation::Question);
++            let contour = tone_contour(tone, prev_tone, last);
++            tone_gestures(&contour, f0 * decl * if question { QUESTION_RAISE } else { 1.0 }, start, t0, end_t, gestures);
++            prev_tone = Some(tone);
++            continue;
++        }
+         // pitch holds through the consonants up to the next vowel (instead of sagging to the base)
+         let hold = if n < v_idx.len() - 1 { js_max(t1, times[v_idx[n + 1]].t0 - 0.03) } else { t1 };
+         let mut target: f64;
+@@ -838,6 +872,51 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
+     Timing { end, last }
+ }
+ 
++/// Chao's five pitch levels (1 low .. 5 high) in semitones from the speaker's base pitch: level 1
++/// a little under it, level 5 about an octave's two-thirds above (a speaker's tone range).
++fn chao_st(level: f64) -> f64 {
++    -2.0 + (level - 1.0) * 2.5
++}
++
++/// A question's last syllable keeps its tone, raised (about 2 semitones)
++const QUESTION_RAISE: f64 = 1.12;
++
++/// A Mandarin tone as (share of the rhyme, Chao level) points: 1 high level (55), 2 rising (35),
++/// 3 low (21; dipping and rising, 214, at a phrase's end), 4 high falling (51), and the neutral
++/// tone a short level that follows the tone before it (after 1 low-mid, after 3 higher).
++pub fn tone_contour(tone: u8, prev: Option<u8>, phrase_end: bool) -> &'static [(f64, f64)] {
++    match tone {
++        1 => &[(0.0, 5.0), (1.0, 5.0)],
++        2 => &[(0.0, 3.0), (0.3, 2.8), (1.0, 5.0)],
++        3 if phrase_end => &[(0.0, 2.0), (0.45, 1.0), (1.0, 4.0)],
++        3 => &[(0.0, 2.0), (0.6, 1.0), (1.0, 1.0)],
++        4 => &[(0.0, 5.0), (0.15, 5.0), (1.0, 1.0)],
++        _ => match prev {
++            Some(1) => &[(0.0, 2.5), (1.0, 2.0)],
++            Some(2) => &[(0.0, 3.0), (1.0, 2.5)],
++            Some(3) => &[(0.0, 4.0), (1.0, 4.0)],
++            Some(4) => &[(0.0, 1.5), (1.0, 1.0)],
++            _ => &[(0.0, 2.5), (1.0, 2.5)],
++        },
++    }
++}
++
++/// Pitch gestures drawing `contour` over a rhyme from `a` to `b` around `hz`, the first level held
++/// from the syllable's `start`: one gesture per point, each fading into the next (raised-cosine
++/// ramps sum to one).
++fn tone_gestures(contour: &[(f64, f64)], hz: f64, start: f64, a: f64, b: f64, out: &mut Vec<Gesture>) {
++    let d = js_max(0.02, b - a);
++    let at = |k: usize| a + contour[k].0 * d;
++    for (k, &(_, level)) in contour.iter().enumerate() {
++        let t = at(k);
++        let ramp_in = if k == 0 { 0.03 } else { t - at(k - 1) };
++        let ramp_out = if k + 1 < contour.len() { at(k + 1) - t } else { 0.03 };
++        let t0 = if k == 0 { js_min(start, t) } else { t };
++        let hz = hz * crate::math::pow(2.0, chao_st(level) / 12.0);
++        out.push(Gesture::new(t0, t, js_max(0.005, ramp_in), js_max(0.005, ramp_out), 6.0, one(ControlKey::F0, hz)).label("tone"));
++    }
++}
++
+ /// The share of an affricate's span that is closure, the rest being frication (the TSP speakers'
+ /// /tʃ/: about 55 ms of closure, 60-65 ms of frication and a fading tail; their /dʒ/: 45-55, about 45).
+ const AFFRICATE_CLOSURE: f64 = 0.45;
+diff --git a/crates/chimera/src/phonetics/syllables.rs b/crates/chimera/src/phonetics/syllables.rs
+index d9dce0f..9298aea 100644
+--- a/crates/chimera/src/phonetics/syllables.rs
++++ b/crates/chimera/src/phonetics/syllables.rs
+@@ -567,6 +567,8 @@ pub enum Lang {
+     Fi,
+     Pt,
+     Pl,
++    /// Mandarin, for speech (Han characters and toned pinyin); its Latin-script words are English
++    Zh,
+ }
+ 
+ /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
+@@ -577,7 +579,7 @@ pub enum Lang {
+ /// CLI all read lyrics through, so a new front end can't be missing from one of them.
+ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
+     match lang {
+-        Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
++        Lang::En | Lang::Zh => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+         Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+         // Spanish before pinyin: "tú", "sí", "té" are both, and the selected language wins. A word
+         // carrying a pinyin-only tone mark or digit is declined by Spanish, so "nǐhǎo"/"ni3" stay pinyin.
+diff --git a/crates/chimera/tests/mandarin_speech.rs b/crates/chimera/tests/mandarin_speech.rs
+index 605d836..acff9c5 100644
+--- a/crates/chimera/tests/mandarin_speech.rs
++++ b/crates/chimera/tests/mandarin_speech.rs
+@@ -3,7 +3,7 @@
+ //! 2 rising, 3 low and dipping (rising again at a phrase's end), 4 falling from high.
+ use chimera::anatomy::human::BODY_MALE;
+ use chimera::phonetics::Segment;
+-use chimera::phonetics::english::Phrase;
++use chimera::phonetics::Phrase;
+ use chimera::phonetics::mandarin::{MandarinLexicon, to_phrases};
+ use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
+ use chimera::voice::human_voice::{HumanVoice, SourcePatch, oversample_for};
+diff --git a/src/song/tunes.ts b/src/song/tunes.ts
+index f19a3f0..1ee5949 100644
+--- a/src/song/tunes.ts
++++ b/src/song/tunes.ts
+@@ -27,7 +27,7 @@ export const SONG_LANG: Readonly<Record<string, SongLang>> = {
+ };
+ 
+ /** the languages EN/TR/ES/FI/PT/PL chooses between (a Lang added to the engine must be added here too) */
+-const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, pt: true, pl: true };
++const LATIN: Record<Exclude<Lang, "zh">, true> = { en: true, tr: true, es: true, fi: true, pt: true, pl: true };
+ 
+ /** whether a song's language is one EN/TR/ES/FI/PT/PL chooses (picking the song sets it) */
+ export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
+diff --git a/src/ui/components/LangPick.tsx b/src/ui/components/LangPick.tsx
+index 43b7cba..5964b7c 100644
+--- a/src/ui/components/LangPick.tsx
++++ b/src/ui/components/LangPick.tsx
+@@ -9,6 +9,7 @@ const LANGS: { value: Lang; label: string; name: string }[] = [
+   { value: "fi", label: "FI", name: "Finnish" },
+   { value: "pt", label: "PT", name: "Portuguese" },
+   { value: "pl", label: "PL", name: "Polish" },
++  { value: "zh", label: "ZH", name: "Mandarin" },
+ ];
+ 
+ const DIALECT_LABELS: { value: DialectPreset; label: string }[] = [
+diff --git a/src/ui/components/SpeakPanel.tsx b/src/ui/components/SpeakPanel.tsx
+index c3bdb82..a6e065e 100644
+--- a/src/ui/components/SpeakPanel.tsx
++++ b/src/ui/components/SpeakPanel.tsx
+@@ -21,6 +21,7 @@ const EXAMPLES: Record<Lang, string[]> = {
+   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
+   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
+   es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
++  zh: ["你好，我是中国人。", "妈，麻，马，骂。", "今天天气很好。", "你会说中文吗？"],
+   fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
+   pt: ["Boa noite. O português do Brasil já fala.", "Cada som aqui é ar a mover-se numa garganta.", "A rápida raposa marrom salta sobre o cão preguiçoso.", "Feliz, comum, aqui: a vida no Brasil é calma."],
+   pl: ["Dzień dobry, jak się masz?", "Dziękuję bardzo.", "Czy mówisz po polsku?", "Trzej szczęśliwi chłopcy grzybów szukają w trzcinie."],
+diff --git a/src/ui/singing.ts b/src/ui/singing.ts
+index 5411a97..d22f70b 100644
+--- a/src/ui/singing.ts
++++ b/src/ui/singing.ts
+@@ -35,7 +35,7 @@ export const roll: { notes: RollNote[] } = { notes: [] };
+ 
+ export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
+ /** the opening words in each language (choosing the other language swaps one for the other) */
+-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pt: "Olá, sou uma voz feita de ar.", pl: "Dzień dobry, jestem głosem zrobionym z powietrza." };
++const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni.", pt: "Olá, sou uma voz feita de ar.", pl: "Dzień dobry, jestem głosem zrobionym z powietrza.", zh: "你好，我是空气做的声音。" };
+ 
+ /**
+  * The breath Sing can take at a phrase end inside the tune (s, from the end of one phrase's sound
+@@ -118,7 +118,7 @@ export function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tu
+     if (!k) return d;
+     return {
+       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
+-      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" || k.lang === "pt" || k.lang === "pl" ? k.lang : d.lang,
++      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" || k.lang === "pt" || k.lang === "pl" || k.lang === "zh" ? k.lang : d.lang,
+       dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
+       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
+       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
+@@ -593,7 +593,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
+   const token = demoToken;
+   await ready?.();
+   // Turkish and Polish read by rule: no English dictionary to wait for
+-  if (useSing.getState().lang === "en")
++  if (useSing.getState().lang === "en" || useSing.getState().lang === "zh")
+     try {
+       await g2p.load();
+     } catch {
+diff --git a/src/ui/speech.ts b/src/ui/speech.ts
+index 1bfca89..3656265 100644
+--- a/src/ui/speech.ts
++++ b/src/ui/speech.ts
+@@ -5,7 +5,7 @@
+ import { create } from "zustand";
+ import { inPlugin } from "../audio/pluginBridge.ts";
+ import type { BodyMix } from "../wasm/types.ts";
+-import { EnglishG2P, MandarinLexicon, finnishPhrases, polishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
++import { EnglishG2P, MandarinLexicon, finnishPhrases, hasHan, mandarinPhrases, polishPhrases, turkishPhrases, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
+ import { tokenizeIpa } from "../wasm/engine.ts";
+ import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
+ import { engine } from "../audio/AudioEngine.ts";
+@@ -99,6 +99,10 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; di
+   else if (o.lang === "tr") phrases = turkishPhrases(text);
+   else if (o.lang === "fi") phrases = finnishPhrases(text);
+   else if (o.lang === "pl") phrases = polishPhrases(text);
++  else if (o.lang === "zh") {
++    await Promise.all([g2p.load().catch(() => {}), hasHan(text) ? zh.load().catch(() => {}) : null]);
++    phrases = mandarinPhrases(text);
++  }
+   else {
+     if (o.lang !== "es" && o.lang !== "pt") {
+       try {
+diff --git a/src/wasm/engine.ts b/src/wasm/engine.ts
+index fb87a87..c6fb674 100644
+--- a/src/wasm/engine.ts
++++ b/src/wasm/engine.ts
+@@ -203,6 +203,15 @@ export function polishPhrases(text: string): Phrase[] {
+   return call("plPhrases", { text });
+ }
+ 
++/**
++ * Mandarin text → phrases of segments, each syllable's tone on its vowel: Han characters (once the
++ * lexicon is loaded, see MandarinLexicon), toned pinyin, and English words through the page's
++ * dictionary (crates/chimera/src/phonetics/mandarin.rs).
++ */
++export function mandarinPhrases(text: string): Phrase[] {
++  return call("zhPhrases", { text });
++}
++
+ // ------------------------------------------------------------------ planning
+ 
+ export interface PlanOptions {
+diff --git a/src/wasm/types.ts b/src/wasm/types.ts
+index 261f0b5..7c84d72 100644
+--- a/src/wasm/types.ts
++++ b/src/wasm/types.ts
+@@ -179,6 +179,8 @@ export interface Segment {
+   glide?: number;
+   /** a long sound: this many times the duration rules' length (Turkish's vowel before ğ) */
+   length?: number;
++  /** a Mandarin syllable's tone (1-4, 5 neutral), on its vowel: drawn as a pitch contour */
++  tone?: number;
+ }
+ 
+ /** What the engine will not say as written in a piece of IPA text (see `skippedIpa`). */
+@@ -206,9 +208,9 @@ export interface Plan {
+ }
+ 
+ /** The language Latin-script words are read in: their script can't tell English, Turkish, Spanish,
+- *  Finnish, Brazilian Portuguese and Polish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
++ *  Finnish, Brazilian Portuguese and Polish apart (Mandarin reads them as English), so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
+  *  their own front ends. */
+-export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl";
++export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl" | "zh";
+ 
+ export interface Phrase {
+   segments: Segment[];

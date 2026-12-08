@@ -1,0 +1,974 @@
+diff --git a/README.md b/README.md
+index 9c64ecd..9e8d712 100644
+--- a/README.md
++++ b/README.md
+@@ -29,19 +29,21 @@ for tests and the `chimera` CLI.
+ 
+ - **Play**: drag the tongue, lips and jaw in a live cutaway of the head; vowel pad, encoders,
+   computer keyboard and Web MIDI.
+-- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish or Finnish text
+-  (EN/TR/FI) or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on screen.
+-  In IPA mode a notice under the box lists the symbols and marks the voice doesn't say
+-  (`chimera render speech` prints the same as warnings).
++- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish or Finnish
++  text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
++  screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
++  Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
++  and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
+ - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
+   fitted to a phrase of it (Tempo and Key on the Voice screen, and Breath: off, or an audible breath
+   of 0.3–0.6 s between the lines, with Level for how loud it is); **Record video** sings it again
+   into a 9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
+-  pitch roll; consonants land before the beat. Lyrics can be English, Turkish or Finnish (chosen
+-  with EN/TR/FI: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
++  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish or Finnish
++  (chosen with EN/TR/ES/FI: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
+   block per note, with Korean sound rules), Japanese (kana, one mora per note) or Russian; each
+   language is a front end ([docs/language-front-ends.md](docs/language-front-ends.md)). The Tune
+-  menu lists the moods, which take any words, then the demo songs under their language.
++  menu lists the moods, which take any words, then the demo songs under their language. Spanish
++  supports neutral Latin American, Rioplatense and Castilian presets.
+ - **Beatbox**: pads and a step sequencer, every drum an articulatory gesture.
+ - **Bestiary**: songbird (two-voice syrinx), seal, alligator, elephant and cat (meows, and a purr
+   that keeps going as it breathes in).
+diff --git a/crates/chimera-cli/src/render.rs b/crates/chimera-cli/src/render.rs
+index c6e87a4..d20e820 100644
+--- a/crates/chimera-cli/src/render.rs
++++ b/crates/chimera-cli/src/render.rs
+@@ -12,7 +12,7 @@ use chimera::creatures::voice::CreatureVoice;
+ use chimera::creatures::{CREATURES, creature_by_id};
+ use chimera::math::{js_max, js_min, js_round, log10};
+ use chimera::phonetics::beatbox::{BEAT_PRESETS, BEAT_SOUNDS, BeatStep, beat_ready, parse_beat};
+-use chimera::phonetics::english::{EnglishG2P, Phrase};
++use chimera::phonetics::english::EnglishG2P;
+ use chimera::phonetics::ipa::{skipped_ipa, tokenize_ipa};
+ use chimera::phonetics::planner::{
+     PhraseInput, PlanOptions, plan_phrases, plan_utterance, vowel_table,
+@@ -24,9 +24,10 @@ use chimera::phonetics::sing::{
+ use chimera::phonetics::songs::{DEMO_SONGS, DemoSong};
+ use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
+ use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
++use chimera::phonetics::spanish::{Dialect, NEUTRO, SpanishG2P};
+ use chimera::phonetics::finnish;
+ use chimera::phonetics::turkish;
+-use chimera::phonetics::{Intonation, Plan, Syllable};
++use chimera::phonetics::{Intonation, Phrase, Plan, Syllable};
+ use chimera::voice::human_voice::{HumanVoice, SCOPE_POINTS, SourcePatch, VoiceTelemetry};
+ use std::io::Read;
+ use std::time::Instant;
+@@ -63,11 +64,20 @@ pub fn zh() -> Result<MandarinLexicon, String> {
+ }
+ 
+ /// Lyrics → syllables through every built-in front end, Latin script read as `lang` (the Mandarin
+-/// lexicon only when needed).
+-pub fn sung_lyrics(text: &str, lang: Lang) -> Result<Vec<Syllable>, String> {
+-    let g = g2p()?;
++/// lexicon only when needed), with an optional Spanish dialect preset (ignored by the other front
++/// ends).
++pub fn sung_lyrics_dialect(text: &str, lang: Lang, dialect: Option<Dialect>) -> Result<Vec<Syllable>, String> {
+     let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+-    Ok(lyrics_in(text, &g, &lex, lang))
++    if lang == Lang::Es {
++        let mut es = SpanishG2P::new();
++        if let Some(d) = dialect {
++            es.set_dialect(d);
++        }
++        Ok(lyrics_in(text, &es, &lex, lang))
++    } else {
++        let g = g2p()?;
++        Ok(lyrics_in(text, &g, &lex, lang))
++    }
+ }
+ 
+ /// A demo song's notes, each sung on the next of its syllables. Words that read as no syllables
+@@ -200,11 +210,11 @@ pub fn text_f0(body_name: &str) -> f64 {
+ /// Say `text` the way `render text` does: CMUdict G2P, the phrase planner from t0 = 50 ms, the
+ /// body's speaking f0, 300 ms of tail. `chimera compare tsp` measures exactly these renders.
+ pub fn say(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String> {
+-    say_phrases(&g.to_phrases(text), body_name, true)
++    say_phrases(&g.to_phrases(text), body_name, true, Lang::En)
+ }
+ 
+ /// Say phrases from any G2P the way `render text` does (see [`say`]).
+-fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool) -> Result<Spoken, String> {
++fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool, lang: Lang) -> Result<Spoken, String> {
+     let b = body(body_name)?;
+     let f0 = text_f0(body_name);
+     let shown: Vec<String> = phrases
+@@ -239,6 +249,7 @@ fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool) -> Res
+             t0: 0.05,
+             f0: Some(f0),
+             english_speech,
++            lang,
+             ..Default::default()
+         },
+     );
+@@ -275,7 +286,7 @@ pub fn finnish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let name = arg(a, 0, "out/finnish");
+     let text = arg(a, 1, "Revontulet leiskuvat talven yllä.");
+     let body_name = arg(a, 2, "female");
+-    let s = say_phrases(&finnish::to_phrases(text), body_name, false)?;
++    let s = say_phrases(&finnish::to_phrases(text), body_name, false, Lang::Fi)?;
+     println!("{}", s.shown);
+     let file = wav_name(name);
+     ctx.write_wav(&file, &s.out)?;
+@@ -289,7 +300,7 @@ pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let name = arg(a, 0, "out/turkish");
+     let text = arg(a, 1, "Merhaba, nasılsın?");
+     let body_name = arg(a, 2, "male");
+-    let s = say_phrases(&turkish::to_phrases(text), body_name, false)?;
++    let s = say_phrases(&turkish::to_phrases(text), body_name, false, Lang::Tr)?;
+     println!("{}", s.shown);
+     let file = wav_name(name);
+     ctx.write_wav(&file, &s.out)?;
+@@ -336,6 +347,7 @@ pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+                 bpm: song.bpm,
+                 t0: 0.3,
+                 vibrato: 35.0,
++                lang: Lang::En,
+                 ..Default::default()
+             },
+         );
+@@ -603,15 +615,22 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     let breath_level = j["breathLevel"].as_f64();
+     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
+     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
+-    // ends, Latin script read as "lang" ("en", the default, or "tr")
++    // ends, Latin script read as "lang" ("en", the default, "tr" or "es"), with "dialect" for Spanish
++    let lang = match j.get("lang") {
++        None => Lang::En,
++        Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
++    };
+     let syl: Vec<Syllable> = if j.get("syllables").is_some() {
+         serde_json::from_value(j["syllables"].clone()).map_err(|e| format!("syllables: {e}"))?
+     } else {
+-        let lang = match j.get("lang") {
+-            None => Lang::En,
+-            Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
++        let dialect = match j.get("dialect") {
++            None => None,
++            Some(d) => {
++                let name = d.as_str().ok_or("dialect: expected a string")?;
++                Some(spanish_dialect(name)?)
++            }
+         };
+-        sung_lyrics(j["lyrics"].as_str().ok_or("lyrics missing")?, lang)?
++        sung_lyrics_dialect(j["lyrics"].as_str().ok_or("lyrics missing")?, lang, dialect)?
+     };
+     let sounding = raw.iter().filter(|n| n[0] > 0.0).count();
+     if syl.len() != sounding {
+@@ -636,7 +655,7 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+         if phrase.is_empty() {
+             return;
+         }
+-        let plan = plan_song(phrase, &SongOptions { body: body_name.into(), bpm, t0: start, vibrato, breath, breath_level, ..Default::default() });
++        let plan = plan_song(phrase, &SongOptions { body: body_name.into(), bpm, t0: start, vibrato, breath, breath_level, lang, ..Default::default() });
+         v.schedule(&plan.gestures);
+         *end = js_max(*end, plan.end);
+         phrase.clear();
+@@ -978,6 +997,82 @@ pub fn vowels(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// Map a CLI dialect name to the Spanish engine preset.
++pub fn spanish_dialect(name: &str) -> Result<Dialect, String> {
++    chimera::phonetics::spanish::dialect_preset(name)
++        .ok_or_else(|| format!("unknown Spanish dialect {name:?}; have neutro, rioplatense, castellano"))
++}
++
++/// Split `render spanish` args into the positionals and the optional `--dialect name`. The flag may
++/// come before or after the text and body; stripping it keeps it from being read as either.
++fn spanish_args(a: &[String]) -> Result<(String, String, String, Dialect), String> {
++    let mut rest = Vec::new();
++    let mut dialect = NEUTRO;
++    let mut it = a.iter();
++    while let Some(x) = it.next() {
++        if x == "--dialect" {
++            dialect = spanish_dialect(it.next().ok_or("--dialect needs neutro, rioplatense, or castellano")?)?;
++        } else {
++            rest.push(x.clone());
++        }
++    }
++    let name = arg(&rest, 0, "out/spanish").to_string();
++    let text = arg(&rest, 1, "Hola, ¿cómo estás?").to_string();
++    let body_name = arg(&rest, 2, "male").to_string();
++    Ok((name, text, body_name, dialect))
++}
++
++/// Spanish text through its spelling rules and the selected dialect.
++/// `render spanish <out> ["Texto español."] [body] [--dialect ...]`
++pub fn spanish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
++    let (name, text, body_name, dialect) = spanish_args(a)?;
++    let mut g = SpanishG2P::new();
++    g.set_dialect(dialect);
++    let s = say_phrases(&g.to_phrases(&text), &body_name, false, Lang::Es)?;
++    println!("{}", s.shown);
++    let file = wav_name(&name);
++    ctx.write_wav(&file, &s.out)?;
++    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
++    Ok(())
++}
++
++#[cfg(test)]
++mod spanish_cli_tests {
++    use super::{spanish_args, spanish_dialect};
++    use chimera::phonetics::spanish::{CASTELLANO, NEUTRO, RIOPLATENSE};
++
++    fn args(v: &[&str]) -> Vec<String> {
++        v.iter().map(|s| s.to_string()).collect()
++    }
++
++    #[test]
++    fn spanish_cli_dialects_match_engine_presets() {
++        assert_eq!(spanish_dialect("neutro").unwrap(), NEUTRO);
++        assert_eq!(spanish_dialect("rioplatense").unwrap(), RIOPLATENSE);
++        assert_eq!(spanish_dialect("castellano").unwrap(), CASTELLANO);
++        assert!(spanish_dialect("other").is_err());
++    }
++
++    #[test]
++    fn the_dialect_flag_after_the_positionals_does_not_become_the_body() {
++        // review: `render spanish out "alto" --dialect castellano` read the flag as the body
++        let (name, text, body, dialect) =
++            spanish_args(&args(&["out", "alto", "--dialect", "castellano"])).unwrap();
++        assert_eq!((name.as_str(), text.as_str(), body.as_str()), ("out", "alto", "male"));
++        assert_eq!(dialect, CASTELLANO);
++        // and before them it works too
++        let (name, text, body, dialect) =
++            spanish_args(&args(&["--dialect", "rioplatense", "out", "alto", "female"])).unwrap();
++        assert_eq!((name.as_str(), text.as_str(), body.as_str()), ("out", "alto", "female"));
++        assert_eq!(dialect, RIOPLATENSE);
++        // no flag: the neutro default, no words eaten
++        let (_, text, _, dialect) = spanish_args(&args(&["out", "alto"])).unwrap();
++        assert_eq!(text, "alto");
++        assert_eq!(dialect, NEUTRO);
++        assert!(spanish_args(&args(&["out", "--dialect"])).is_err());
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/chimera/src/phonetics/sing.rs b/crates/chimera/src/phonetics/sing.rs
+index 31c7800..e65ef86 100644
+--- a/crates/chimera/src/phonetics/sing.rs
++++ b/crates/chimera/src/phonetics/sing.rs
+@@ -37,7 +37,7 @@ fn cdur(ipa: &str, body: BodyMix, k: f64) -> f64 {
+ /// nasal codas); otherwise the phoneme's spoken length times `k`. Either is squeezed when a note is
+ /// too short for it.
+ fn consonants(segs: &[Segment], body: BodyMix, k: f64) -> Vec<Segment> {
+-    segs.iter().map(|c| Segment { ipa: c.ipa.clone(), dur: Some(c.dur.unwrap_or_else(|| cdur(&c.ipa, body, k))), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, ..Default::default() }).collect()
++    segs.iter().map(|c| Segment { ipa: c.ipa.clone(), dur: Some(c.dur.unwrap_or_else(|| cdur(&c.ipa, body, k))), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, lateral_release: c.lateral_release, ..Default::default() }).collect()
+ }
+ 
+ /// A sung vowel (or one half of a diphthong) at the note's pitch, with the sound marks of the
+@@ -154,6 +154,9 @@ pub struct SongOptions {
+     /// `breath`.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub breath_level: Option<f64>,
++    /// language front end, for shared-IPA duration differences
++    #[serde(default)]
++    pub lang: super::syllables::Lang,
+ }
+ 
+ /// A singer's catch breath (s): the quick breath at a breath mark inside a line.
+@@ -407,7 +410,7 @@ pub fn plan_song(notes: &[SungNote], o: &SongOptions) -> Plan {
+         }
+         if !segs.is_empty() {
+             // the planner lays segments out from t0 + 0.06: start so the first vowel lands on its beat
+-            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), last_note: Some(last_end - starts[j]), final_hold: next_onset.map(|at| at - 0.05 - last_end), ..Default::default() });
++            let mut plan = plan_utterance(&segs, &PlanOptions { body: o.body, t0: starts[i] - first_onset - 0.06, f0: Some(hz_of(i)), intonation: Some(Intonation::Flat), sung: Some(true), lang: o.lang, last_note: Some(last_end - starts[j]), final_hold: next_onset.map(|at| at - 0.05 - last_end), ..Default::default() });
+             if let Some(at) = next_onset {
+                 // Let the folds part only when they can open and close before the next sound.
+                 // The next phrase's first consonant or medial glide can start before its beat.
+@@ -540,6 +543,7 @@ pub struct LiveConsonant {
+     pub short_ramp: Option<bool>,
+     pub palatalized: Option<bool>,
+     pub breathy: Option<bool>,
++    pub lateral_release: bool,
+ }
+ 
+ /// Consonants held inline.
+@@ -553,7 +557,7 @@ impl Cluster {
+     fn from_segments(segs: &[Segment]) -> Cluster {
+         let mut c = Cluster::default();
+         for (slot, s) in c.cs.iter_mut().zip(segs) {
+-            *slot = LiveConsonant { ipa: Label::new(&s.ipa), dur: s.dur, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, palatalized: s.palatalized, breathy: s.breathy };
++            *slot = LiveConsonant { ipa: Label::new(&s.ipa), dur: s.dur, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release };
+             c.n += 1;
+         }
+         c
+@@ -621,7 +625,7 @@ type LiveSegments<'a> = SmallVec<[TimedSegment<'a>; super::planner::INLINE_SEGME
+ fn push_consonants<'a>(out: &mut LiveSegments<'a>, c: &'a Cluster, body: BodyMix, k: f64) {
+     for c in c.iter() {
+         let ipa = c.ipa.as_str();
+-        out.push(TimedSegment { ipa, dur: c.dur.unwrap_or_else(|| cdur(ipa, body, k)), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, ..Default::default() });
++        out.push(TimedSegment { ipa, dur: c.dur.unwrap_or_else(|| cdur(ipa, body, k)), aspirated: c.aspirated, vot: c.vot, short_ramp: c.short_ramp, palatalized: c.palatalized, breathy: c.breathy, lateral_release: c.lateral_release, ..Default::default() });
+     }
+ }
+ 
+diff --git a/crates/chimera/src/phonetics/syllables.rs b/crates/chimera/src/phonetics/syllables.rs
+index 6c84fea..d120060 100644
+--- a/crates/chimera/src/phonetics/syllables.rs
++++ b/crates/chimera/src/phonetics/syllables.rs
+@@ -8,9 +8,9 @@
+ //! and the spelling is split to match for display ("twin-kle"). Hangul words go to
+ //! [`super::korean`], one syllable per block, Cyrillic words to [`super::russian`], kana to
+ //! [`super::japanese`], one mora per note. Latin script is English unless the player chooses
+-//! Turkish ([`Lang`], [`super::turkish`]): the script can't tell them apart. Typed hyphens force
+-//! syllable breaks; a lone "-" (or
+-//! "~") holds the previous vowel onto the next note (melisma), as in vocaloid editors.
++//! Turkish or Spanish ([`Lang`], [`super::turkish`], [`super::spanish`]): the script can't tell
++//! them apart. Typed hyphens force syllable breaks; a lone "-" (or "~") holds the previous vowel
++//! onto the next note (melisma), as in vocaloid editors.
+ 
+ use crate::anatomy::human::BodyMix;
+ use super::english::js_is_space;
+@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
+ 
+ // English onsets (IPA), longest first matters only for the search below
+ #[rustfmt::skip]
+-const ONSETS: &[&str] = &[
++pub(crate) const ONSETS_EN: &[&str] = &[
+     "p", "b", "t", "d", "k", "g", "f", "v", "θ", "ð", "s", "z", "ʃ", "ʒ", "h", "m", "n", "l", "ɹ", "w", "j", "tʃ", "dʒ",
+     "pl", "bl", "kl", "gl", "fl", "sl", "pɹ", "bɹ", "tɹ", "dɹ", "kɹ", "gɹ", "fɹ", "θɹ", "ʃɹ",
+     "sp", "st", "sk", "sm", "sn", "sw", "sf", "tw", "kw", "dw", "gw", "θw",
+@@ -35,6 +35,37 @@ const ONSETS: &[&str] = &[
+     "spl", "spɹ", "stɹ", "skɹ", "skw", "skj", "spj",
+ ];
+ 
++/// Spanish onsets: any consonant alone, the C+l/r clusters, consonant–glide pairs (the rising
++/// diphthongs: "cie-lo", "abue-lo"), and "ks" (written x: e-ksa-men).
++#[rustfmt::skip]
++pub(crate) const ONSETS_ES: &[&str] = &[
++    "p", "b", "t", "d", "k", "g", "f", "s", "x", "θ", "ʃ", "ʒ", "ʝ", "m", "n", "ɲ", "l", "r", "ɾ", "w", "j", "tʃ", "h", "β", "ð", "ɣ",
++    // the scanner emits the tap ɾ, not r, for a single r; rr is the trill r (kept above)
++    "pl", "bl", "kl", "gl", "fl", "pɾ", "bɾ", "tɾ", "dɾ", "kɾ", "gɾ", "fɾ", "ks",
++    // a voiced stop between vowels is its fricative allophone (β ð ɣ) before a glide or tap
++    "βɾ", "ðɾ", "ɣɾ", "βj", "ðj", "ɣj", "βw", "ðw", "ɣw",
++    "pj", "bj", "tj", "dj", "kj", "gj", "fj", "sj", "mj", "nj", "lj", "rj", "xj",
++    "pw", "bw", "tw", "dw", "kw", "gw", "fw", "sw", "mw", "nw", "lw", "rw", "xw",
++    "tʃj", "tʃw",
++];
++
++/// Which language's onset clusters and spelling digraphs a word's syllables follow.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "lowercase")]
++pub enum SyllableLang {
++    English,
++    Spanish,
++}
++
++/// The spelling digraphs that stay together on the right of a syllable break.
++const DIGRAPHS_EN: &[&str] = &["th", "sh", "ch", "ph", "wh", "ck", "gh"];
++const DIGRAPHS_ES: &[&str] = &["rr", "ll", "ch", "qu", "gu"];
++
++/// A final silent e ("like") is not a syllable in English; Spanish final e always is.
++fn silent_e(lang: SyllableLang) -> bool {
++    lang == SyllableLang::English
++}
++
+ /// One syllable of a word, before it gets its text.
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all = "camelCase")]
+@@ -44,19 +75,33 @@ pub struct SyllableParts {
+     pub coda: Vec<Segment>,
+ }
+ 
+-/// Split one word's segments into onset / nucleus / coda syllables, with English's onsets.
++/// Split one word's segments into onset / nucleus / coda syllables (English onsets).
+ pub fn syllabify_segments(segs: &[Segment]) -> Vec<SyllableParts> {
+-    syllabify_with(segs, is_english_onset)
++    syllabify_segments_lang(segs, SyllableLang::English)
+ }
+ 
+ /// A consonant cluster that can start an English syllable.
+ pub fn is_english_onset(cluster: &[Segment]) -> bool {
+     let cluster: String = cluster.iter().map(|s| s.ipa.as_str()).collect();
+-    ONSETS.contains(&cluster.as_str())
++    ONSETS_EN.contains(&cluster.as_str())
++}
++
++/// A consonant cluster that can start a Spanish syllable.
++pub fn is_spanish_onset(cluster: &[Segment]) -> bool {
++    let cluster: String = cluster.iter().map(|s| s.ipa.as_str()).collect();
++    ONSETS_ES.contains(&cluster.as_str())
+ }
+ 
+-/// Split one word's segments into syllables: of the consonants between two vowels, the longest
+-/// run that `is_onset` accepts starts the second syllable.
++/// Split one word's segments with the selected language's legal onset clusters.
++pub fn syllabify_segments_lang(segs: &[Segment], lang: SyllableLang) -> Vec<SyllableParts> {
++    let is_onset: fn(&[Segment]) -> bool = match lang {
++        SyllableLang::English => is_english_onset,
++        SyllableLang::Spanish => is_spanish_onset,
++    };
++    syllabify_with(segs, is_onset)
++}
++
++/// Split segments by assigning the longest legal onset between two vowel nuclei.
+ pub fn syllabify_with(segs: &[Segment], is_onset: impl Fn(&[Segment]) -> bool) -> Vec<SyllableParts> {
+     let vi: Vec<usize> = segs.iter().enumerate().filter(|(_, s)| is_vowel(&s.ipa, BodyMix::MALE)).map(|(i, _)| i).collect();
+     if vi.is_empty() {
+@@ -85,12 +130,50 @@ pub fn syllabify_with(segs: &[Segment], is_onset: impl Fn(&[Segment]) -> bool) -
+ }
+ 
+ // The spelling is indexed in UTF-16 code units, as the JS string was.
+-fn is_spell_vowel(c: u16) -> bool {
++/// Spanish vowels include their written accents ("camión" splits at the ió group).
++fn is_spell_vowel(c: u16, lang: SyllableLang) -> bool {
+     "aeiouy".bytes().any(|v| v as u16 == c)
++        || (lang == SyllableLang::Spanish && matches!(c, 0xE1 | 0xE9 | 0xED | 0xF3 | 0xFA | 0xFC)) // á é í ó ú ü
+ }
+ fn is_spell_vowel_ci(c: u16) -> bool {
+     "aeiouyAEIOUY".bytes().any(|v| v as u16 == c)
+ }
++
++/// A Spanish vowel run breaks where the pronunciation has two nuclei — mirroring the G2P's
++/// `merge_vowel_runs`: a written accent starts a nucleus ([pa-ís], [dí-a]) and so do two strong
++/// vowels ([ca-e], [le-er]); a weak unstressed vowel glides into the next one and a strong + weak
++/// pair is one diphthong ([pia-no], [ai-re], [ciu-dad]).
++fn split_es_vowel_runs(lower: &[u16], runs: &[[usize; 2]]) -> Vec<[usize; 2]> {
++    let acc = |c: u16| matches!(c, 0xE1 | 0xE9 | 0xED | 0xF3 | 0xFA); // á é í ó ú
++    let weak = |c: u16| matches!(c, 0x69 | 0x75 | 0xED | 0xFA | 0xFC); // i u í ú ü
++    let strong = |c: u16| matches!(c, 0x61 | 0x65 | 0x6F | 0xE1 | 0xE9 | 0xF3); // a e o á é ó
++    let mut out = Vec::new();
++    for &[s, e] in runs {
++        let mut start = s;
++        let mut i = s;
++        while i < e {
++            let v1 = lower[i];
++            if i + 1 < e {
++                let v2 = lower[i + 1];
++                // one nucleus: the pair stays together (a glide, or a falling diphthong token)
++                if weak(v1) && !acc(v1)
++                    || (strong(v1) && weak(v2) && !acc(v2)
++                        && matches!((v1, v2), (0x61, 0x69) | (0x61, 0x75) | (0x65, 0x69) | (0x65, 0x75) | (0x6F, 0x69) | (0x6F, 0x75)))
++                {
++                    i += 1;
++                    continue;
++                }
++                // two nuclei: the run breaks here
++                out.push([start, i + 1]);
++                start = i + 1;
++            }
++            i += 1;
++        }
++        out.push([start, e]);
++    }
++    out
++}
++
+ fn eq_ci(c: u16, lower: u8) -> bool {
+     c == lower as u16 || c == lower.to_ascii_uppercase() as u16
+ }
+@@ -100,31 +183,43 @@ fn slice(w: &[u16], a: usize, b: usize) -> String {
+     if a >= b { String::new() } else { String::from_utf16_lossy(&w[a..b]) }
+ }
+ 
+-/// Split a written word into n chunks at its vowel groups (approximate hyphenation).
++/// Split a written word into n chunks at its vowel groups (approximate hyphenation, English).
+ pub fn split_spelling(word: &str, n: usize) -> Vec<String> {
++    split_spelling_lang(word, n, SyllableLang::English)
++}
++
++/// Split a written word into n chunks at its vowel groups (approximate hyphenation).
++pub fn split_spelling_lang(word: &str, n: usize, lang: SyllableLang) -> Vec<String> {
+     if n <= 1 {
+         return vec![word.to_string()];
+     }
+     let w: Vec<u16> = word.encode_utf16().collect();
+     let lower: Vec<u16> = word.to_lowercase().encode_utf16().collect();
+-    // /[aeiouy]+/g on the lowercased word
+-    let mut groups: Vec<[usize; 2]> = Vec::new();
++    // /[aeiouyáéíóúü]+/g on the lowercased word
++    let mut runs: Vec<[usize; 2]> = Vec::new();
+     let mut i = 0;
+     while i < lower.len() {
+-        if is_spell_vowel(lower[i]) {
++        if is_spell_vowel(lower[i], lang) {
+             let s = i;
+-            while i < lower.len() && is_spell_vowel(lower[i]) {
++            while i < lower.len() && is_spell_vowel(lower[i], lang) {
+                 i += 1;
+             }
+-            groups.push([s, i]);
++            runs.push([s, i]);
+         } else {
+             i += 1;
+         }
+     }
++    // Spanish: a run breaks where the pronunciation has two nuclei (mirroring
++    // `merge_vowel_runs`: [pa-ís], [ca-e], [dí-a] split; [pia-no], [ai-re], [ciu-dad] don't)
++    let mut groups: Vec<[usize; 2]> = match lang {
++        SyllableLang::English => runs,
++        SyllableLang::Spanish => split_es_vowel_runs(&lower, &runs),
++    };
+     let len = w.len();
+-    // /[^aeiouy]e$/i and /[^aeiouyl]le$/i
+-    let silent_e = len >= 2 && eq_ci(w[len - 1], b'e') && !is_spell_vowel_ci(w[len - 2]);
+-    let le = len >= 3 && eq_ci(w[len - 1], b'e') && eq_ci(w[len - 2], b'l') && !is_spell_vowel_ci(w[len - 3]) && !eq_ci(w[len - 3], b'l');
++    // /[^aeiouy]e$/i and /[^aeiouyl]le$/i (English: a final silent e is not a syllable; the
++    // Spanish final e always is)
++    let silent_e = silent_e(lang) && len >= 2 && eq_ci(w[len - 1], b'e') && !is_spell_vowel_ci(w[len - 2]);
++    let le = silent_e && len >= 3 && eq_ci(w[len - 1], b'e') && eq_ci(w[len - 2], b'l') && !is_spell_vowel_ci(w[len - 3]) && !eq_ci(w[len - 3], b'l');
+     // a final silent e ("like") is not a syllable, but consonant + "le" is ("twin-kle", "lit-tle")
+     if groups.len() > 1 && silent_e && !le && groups[groups.len() - 1][0] + 1 == len {
+         groups.pop();
+@@ -135,6 +230,10 @@ pub fn split_spelling(word: &str, n: usize) -> Vec<String> {
+         out.extend(std::iter::repeat_n("~".to_string(), n - 1));
+         return out;
+     }
++    let digraphs = match lang {
++        SyllableLang::English => DIGRAPHS_EN,
++        SyllableLang::Spanish => DIGRAPHS_ES,
++    };
+     while groups.len() > n {
+         let last = groups.pop().unwrap();
+         let k = groups.len() - 1;
+@@ -143,12 +242,12 @@ pub fn split_spelling(word: &str, n: usize) -> Vec<String> {
+     let mut cuts: Vec<usize> = vec![0];
+     for i in 0..groups.len() - 1 {
+         let (a, b) = (groups[i][1], groups[i + 1][0]); // consonant letters a..b between vowel groups
+-        // a digraph stays together on the right ("any-where", "fa-ther"); otherwise one consonant
+-        // goes right and longer runs split in the middle ("lit-tle", "won-der")
++        // a digraph stays together on the right ("any-where", "fa-ther", "gue-rra"); otherwise
++        // one consonant goes right and longer runs split in the middle ("lit-tle", "won-der")
+         let gap = b - a;
+         let dig = gap >= 2 && {
+             let d = [w.get(b - 2).copied(), w.get(b - 1).copied()];
+-            ["th", "sh", "ch", "ph", "wh", "ck", "gh"].iter().any(|p| {
++            digraphs.iter().any(|p| {
+                 let p = p.as_bytes();
+                 d[0].is_some_and(|c| eq_ci(c, p[0])) && d[1].is_some_and(|c| eq_ci(c, p[1]))
+             })
+@@ -175,7 +274,6 @@ fn is_lyric_punct(c: char) -> bool {
+     // with half-width katakana
+     matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\n' | '，' | '。' | '！' | '？' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}' | '।' | '॥')
+ }
+-
+ /// A language front end: claims the words written in its script and turns each into sung syllables
+ /// (IPA onset, nucleus and coda; each syllable's text is its part of the word's spelling).
+ pub trait FrontEnd {
+@@ -232,6 +330,57 @@ impl<W: WordSource> FrontEnd for English<'_, W> {
+     }
+ }
+ 
++/// Pinyin tone marks and tone digits that Spanish does not use: a word carrying one is pinyin's,
++/// even when Spanish is the selected Latin-script language. The router scans through them so the
++/// whole pinyin word is offered to `Pinyin` instead of Spanish claiming a prefix ("n" of "nǐhǎo").
++fn is_pinyin_only(c: char) -> bool {
++    matches!(c,
++        // lowercase pinyin tone marks that are not also Spanish accents
++        'ā' | 'ē' | 'ī' | 'ō' | 'ū' | 'ǖ'
++        | 'ǎ' | 'ě' | 'ǐ' | 'ǒ' | 'ǔ' | 'ǚ' | 'ǘ'
++        | 'à' | 'è' | 'ì' | 'ò' | 'ù' | 'ǜ'
++        // uppercase pinyin-only counterparts; shared accents (Á É Í Ó Ú …) stay Spanish's
++        | 'Ā' | 'Ē' | 'Ī' | 'Ō' | 'Ū' | 'Ǖ'
++        | 'Ǎ' | 'Ě' | 'Ǐ' | 'Ǒ' | 'Ǔ' | 'Ǚ' | 'Ǘ'
++        | 'À' | 'È' | 'Ì' | 'Ò' | 'Ù' | 'Ǜ')
++}
++
++/// Spanish, through a [`WordSource`] (the Spanish G2P and its dialects). Words are made of ASCII
++/// letters and the Spanish written accents; syllables follow the Spanish onsets and the written
++/// accents split the spelling ([pa-ís], [dí-a]).
++pub struct Spanish<'a, W: WordSource>(pub &'a W);
++
++impl<W: WordSource> FrontEnd for Spanish<'_, W> {
++    fn starts(&self, c: char) -> bool {
++        c.is_ascii_alphabetic() || c == '\'' || matches!(c, 'á' | 'é' | 'í' | 'ó' | 'ú' | 'ü' | 'ñ' | 'Á' | 'É' | 'Í' | 'Ó' | 'Ú' | 'Ü' | 'Ñ')
++    }
++    fn continues(&self, c: char) -> bool {
++        self.starts(c) || c == '-' || is_pinyin_only(c) || c.is_ascii_digit()
++    }
++    fn claims(&self, word: &str) -> bool {
++        !word.chars().any(|c| is_pinyin_only(c) || c.is_ascii_digit())
++    }
++    fn word(&self, tok: &str) -> Vec<Syllable> {
++        // typed hyphens split syllables explicitly ("gra-cias"); otherwise the G2P decides
++        let parts: Vec<&str> = tok.split('-').filter(|p| !p.is_empty()).collect();
++        let mut syls: Vec<Syllable> = Vec::new();
++        for part in &parts {
++            let sy = syllabify_segments_lang(&self.0.word(&part.to_lowercase(), false), SyllableLang::Spanish);
++            let spell: Vec<String> = if parts.len() > 1 {
++                let mut v = vec![part.to_string()];
++                v.extend(std::iter::repeat_n("~".to_string(), sy.len().saturating_sub(1)));
++                v
++            } else {
++                split_spelling_lang(part, sy.len(), SyllableLang::Spanish)
++            };
++            for (i, s) in sy.into_iter().enumerate() {
++                syls.push(Syllable { text: spell.get(i).cloned().unwrap_or_else(|| "~".into()), onset: s.onset, nucleus: s.nucleus, coda: s.coda, melisma: None, word_end: false, phrase_end: false, ..Default::default() });
++            }
++        }
++        syls
++    }
++}
++
+ enum Token {
+     Word(usize, String),
+     Mark(char),
+@@ -255,6 +404,7 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
+         // either: the others read that span as they would without it ("café" stays English's "caf",
+         // not "caf" and a pinyin "é"), and nothing in it is lost ("Zürich" is "Z" "rich", as on main)
+         let mut word = None;
++        let mut token_end = i + 1;
+         for (k, f) in front_ends.iter().enumerate() {
+             if !f.starts(c) || barred[k] > i {
+                 continue;
+@@ -263,6 +413,7 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
+             while j < s.len() && f.continues(s[j]) {
+                 j += 1;
+             }
++            token_end = j;
+             let w: String = s[i..j].iter().collect();
+             if f.claims(&w) {
+                 word = Some((k, j, w));
+@@ -275,6 +426,25 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
+             i = j;
+             continue;
+         }
++        // A trailing number must not poison a word no numeric-aware front end can claim. Retry a
++        // shorter word ending just before the first digit ("Hola2" → Spanish "Hola", then skip 2),
++        // matching Speak's numeric filtering. Valid pinyin numbers never reach here: `Pinyin` claims
++        // them first. No backtracking is offered for words without digits (MIXed stays English).
++        if let Some(first_digit) = (i..token_end).find(|&k| s[k].is_ascii_digit())
++            && first_digit > i
++        {
++            let shorter: String = s[i..first_digit].iter().collect();
++            for (k, f) in front_ends.iter().enumerate() {
++                if f.starts(c) && f.claims(&shorter) {
++                    out.push(Token::Word(k, shorter));
++                    i = first_digit;
++                    break;
++                }
++            }
++            if i == first_digit {
++                continue;
++            }
++        }
+         // a "-" or "~" standing alone, though punctuation may follow it ("star ~,": dropped before,
+         // and the song came out a syllable short). On a word's edge ("~f", "g~") it holds nothing
+         let melisma = (c == '~' || c == '-') && (i == 0 || js_is_space(s[i - 1]))
+@@ -329,33 +499,40 @@ pub fn lyrics_to_syllables(text: &str, g2p: &impl WordSource) -> Vec<Syllable> {
+ }
+ 
+ /// Lyrics → sung syllables through every built-in front end: pinyin (only words with tones; before
+-/// English, which shares its alphabet), English (`g2p`), Korean, Russian, Japanese kana, and
+-/// Mandarin with its lexicon (empty: Han characters are skipped). The one list the app, the wasm engine and the CLI
+-/// all read lyrics through, so a new front end can't be missing from one of them.
++/// the Latin-script language, which shares its alphabet), English (`g2p`), Turkish or Spanish,
++/// Korean, Russian, Japanese kana, and Mandarin with its lexicon (empty: Han characters are
++/// skipped). The one list the app, the wasm engine and the CLI all read lyrics through, so a new
++/// front end can't be missing from one of them.
+ pub fn lyrics_to_syllables_with(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon) -> Vec<Syllable> {
+     lyrics_in(text, g2p, zh, Lang::En)
+ }
+ 
+-/// The language Latin-script lyrics are in. The router tells languages apart by script, which
+-/// can't tell Turkish from English, so the player chooses; other scripts are routed as usual.
++/// The language selected for Latin-script text in Speak and Sing.
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(rename_all = "lowercase")]
+ pub enum Lang {
+     #[default]
+     En,
+     Tr,
++    Es,
+     Fi,
+ }
+ 
+ /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
+ /// pinyin (only words with tones; before the Latin-script language, which shares its alphabet),
+-/// English (`g2p`), Turkish or Finnish, Korean, Russian, Japanese kana, and Mandarin with its
+-/// lexicon (empty: Han characters are skipped). The one list the app, the wasm engine and the CLI
+-/// all read lyrics through, so a new front end can't be missing from one of them.
++/// English (`g2p`), Turkish, Spanish or Finnish, Korean, Russian, Japanese kana, and Mandarin with
++/// its lexicon (empty: Han characters are skipped). The one list the app, the wasm engine and the
++/// CLI all read lyrics through, so a new front end can't be missing from one of them.
+ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
+     match lang {
+         Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+         Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
++        // Spanish before pinyin: "tú", "sí", "té" are both, and the selected language wins. A word
++        // carrying a pinyin-only tone mark or digit is declined by Spanish, so "nǐhǎo"/"ni3" stay pinyin.
++        Lang::Es => {
++            let nfc = super::spanish::normalize_spanish(text);
++            read_lyrics(&nfc, &[&Spanish(g2p), &Pinyin, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)])
++        }
+         Lang::Fi => {
+             let nfc = super::finnish::normalize_nfc(text);
+             let mut out = read_lyrics(&nfc, &[&Pinyin, &Finnish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]);
+diff --git a/crates/chimera/tests/sung_breath.rs b/crates/chimera/tests/sung_breath.rs
+index 53a2008..2cd4e49 100644
+--- a/crates/chimera/tests/sung_breath.rs
++++ b/crates/chimera/tests/sung_breath.rs
+@@ -71,7 +71,7 @@ fn a_short_note_keeps_half_of_itself_and_a_gap_too_short_stays_silent() {
+ #[test]
+ fn the_level_scales_only_the_pressure_of_the_breath_drawn_in() {
+     let notes = melody(2.0);
+-    let at = |breath_level: Option<f64>| plan_song(&notes, &SongOptions { body: "male".into(), bpm: BPM, t0: T0, vibrato: 0.0, breath: Some(CATCH_BREATH), breath_level });
++    let at = |breath_level: Option<f64>| plan_song(&notes, &SongOptions { body: "male".into(), bpm: BPM, t0: T0, vibrato: 0.0, breath: Some(CATCH_BREATH), breath_level, ..Default::default() });
+     let pressure = |p: &Plan| inhales(p).iter().find_map(|g| g.targets.get(ControlKey::BREATH)).unwrap();
+     let rest = |p: &Plan| format!("{:?}", p.gestures.iter().filter(|g| !(g.label.is_some_and(|l| l.as_str() == INHALE_LABEL) && g.targets.has(ControlKey::BREATH))).collect::<Vec<_>>());
+     let own = at(None);
+diff --git a/src/song/tunes.ts b/src/song/tunes.ts
+index a9e57f8..bf9e66e 100644
+--- a/src/song/tunes.ts
++++ b/src/song/tunes.ts
+@@ -26,10 +26,10 @@ export const SONG_LANG: Readonly<Record<string, SongLang>> = {
+   "送别": "zh",
+ };
+ 
+-/** the languages EN/TR/FI chooses between (a Lang added to the engine must be added here too) */
+-const LATIN: Record<Lang, true> = { en: true, tr: true, fi: true };
++/** the languages EN/TR/ES/FI chooses between (a Lang added to the engine must be added here too) */
++const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true };
+ 
+-/** whether a song's language is one EN/TR/FI chooses (picking the song sets it) */
++/** whether a song's language is one EN/TR/ES/FI chooses (picking the song sets it) */
+ export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
+ 
+ export interface Tune {
+@@ -131,6 +131,7 @@ export const TUNES: readonly Tune[] = [...MOODS, ...SONGS];
+ const LANG_NAMES: Record<SongLang, string> = {
+   en: "English",
+   tr: "Turkish",
++  es: "Spanish",
+   fi: "Finnish",
+   zh: "Mandarin",
+   ja: "Japanese",
+diff --git a/src/ui/singing.ts b/src/ui/singing.ts
+index 8b2bc7f..04597bb 100644
+--- a/src/ui/singing.ts
++++ b/src/ui/singing.ts
+@@ -11,7 +11,7 @@ import { create } from "zustand";
+ import { engine } from "../audio/AudioEngine.ts";
+ import { inPlugin, setParam } from "../audio/pluginBridge.ts";
+ import { g2p, zh } from "./speech.ts";
+-import { hasHan, lyricsToSyllables, type Lang, type Syllable } from "../wasm/engine.ts";
++import { hasHan, lyricsToSyllables, type DialectPreset, type Lang, type Syllable } from "../wasm/engine.ts";
+ import { planSong, planNoteOn, planNoteOff, planMelisma } from "../wasm/engine.ts";
+ import { EXHALE_LABEL } from "../wasm/engine.ts";
+ import type { Gesture } from "../wasm/types.ts";
+@@ -35,7 +35,7 @@ export const roll: { notes: RollNote[] } = { notes: [] };
+ 
+ export const DEFAULT_LYRICS = "Hello there, I am a voice made of air.";
+ /** the opening words in each language (choosing the other language swaps one for the other) */
+-const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", fi: "Hei, olen ilmasta tehty ääni." };
++const DEFAULT_LYRICS_OF: Record<Lang, string> = { en: DEFAULT_LYRICS, tr: "Merhaba, ben havadan yapılmış bir sesim.", es: "Hola, soy una voz hecha de aire.", fi: "Hei, olen ilmasta tehty ääni." };
+ 
+ /**
+  * The breath Sing can take at a phrase end inside the tune (s, from the end of one phrase's sound
+@@ -68,6 +68,7 @@ interface SingState {
+   /** the language Latin-script words are read in: the lyrics here, and Speak's text (one setting
+    *  for both, kept with the words; other scripts are read by their own) */
+   lang: Lang;
++  dialect: DialectPreset;
+   syllables: Syllable[];
+   /** the syllable the next key sings */
+   cursor: number;
+@@ -89,6 +90,7 @@ interface SingState {
+   at: number;
+   setLyrics: (text: string) => void;
+   setLang: (lang: Lang) => void;
++  setDialect: (dialect: DialectPreset) => void;
+   setCursor: (i: number) => void;
+   setVibrato: (cents: number) => void;
+   setTune: (id: string) => void;
+@@ -108,15 +110,16 @@ const KEPT = "chimera-sing";
+  * (anything missing or odd: the defaults). Not in the plugin: the project keeps its words, and every
+  * instance shares this storage.
+  */
+-export function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key: number; breath: number; breathLevel: number } {
+-  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, tune: TUNES[0].id, tempo: 1, key: 0, breath: 0, breathLevel: 1 };
++export function kept(): { lyrics: string; lang: Lang; dialect: DialectPreset; tune: string; tempo: number; key: number; breath: number; breathLevel: number } {
++  const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, dialect: "neutro" as DialectPreset, tune: TUNES[0].id, tempo: 1, key: 0, breath: 0, breathLevel: 1 };
+   if (inPlugin) return d;
+   try {
+     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Record<string, unknown> | null;
+     if (!k) return d;
+     return {
+       lyrics: typeof k.lyrics === "string" ? k.lyrics : d.lyrics,
+-      lang: k.lang === "tr" || k.lang === "fi" ? k.lang : d.lang,
++      lang: k.lang === "tr" || k.lang === "es" || k.lang === "fi" ? k.lang : d.lang,
++      dialect: k.dialect === "rioplatense" || k.dialect === "castellano" ? k.dialect : d.dialect,
+       tune: TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune,
+       tempo: typeof k.tempo === "number" && k.tempo >= 0.5 && k.tempo <= 1.5 ? k.tempo : d.tempo,
+       key: typeof k.key === "number" && Math.abs(k.key) <= 12 ? Math.round(k.key) : d.key,
+@@ -141,7 +144,8 @@ let lastTune = atLoad.tune;
+ export const useSing = create<SingState>((set, get) => ({
+   lyrics: atLoad.lyrics,
+   lang: atLoad.lang,
+-  syllables: lyricsToSyllables(atLoad.lyrics, atLoad.lang),
++  dialect: atLoad.dialect,
++  syllables: lyricsToSyllables(atLoad.lyrics, atLoad.lang, atLoad.dialect),
+   cursor: 0,
+   vibrato: DEFAULT_VIBRATO,
+   tune: atLoad.tune,
+@@ -160,7 +164,7 @@ export const useSing = create<SingState>((set, get) => ({
+     }
+     stopDemo();
+     forgetChord();
+-    set({ lyrics: text, syllables: lyricsToSyllables(text, get().lang), cursor: 0 });
++    set({ lyrics: text, syllables: lyricsToSyllables(text, get().lang, get().dialect), cursor: 0 });
+     if (hasHan(text) && !zh.loaded) ensureDictionary();
+   },
+   setLang: (lang) => {
+@@ -170,7 +174,11 @@ export const useSing = create<SingState>((set, get) => ({
+     forgetChord();
+     // the other language's opening words give way to this one's
+     const lyrics = s.lyrics === DEFAULT_LYRICS_OF[s.lang] ? DEFAULT_LYRICS_OF[lang] : s.lyrics;
+-    set({ lang, lyrics, syllables: lyricsToSyllables(lyrics, lang), cursor: 0 });
++    set({ lang, lyrics, syllables: lyricsToSyllables(lyrics, lang, get().dialect), cursor: 0 });
++  },
++  setDialect: (dialect) => {
++    const s = get();
++    set({ dialect, syllables: lyricsToSyllables(s.lyrics, s.lang, dialect), cursor: 0 });
+   },
+   setCursor: (i) => {
+     const index = Math.max(0, Math.min(i, Math.max(0, get().syllables.length - 1)));
+@@ -216,9 +224,9 @@ export const useSing = create<SingState>((set, get) => ({
+ 
+ useSing.subscribe((s, p) => {
+   if (inPlugin) return;
+-  if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key && s.breath === p.breath && s.breathLevel === p.breathLevel) return;
++  if (s.lyrics === p.lyrics && s.lang === p.lang && s.dialect === p.dialect && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key && s.breath === p.breath && s.breathLevel === p.breathLevel) return;
+   try {
+-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key, breath: s.breath, breathLevel: s.breathLevel }));
++    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, dialect: s.dialect, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key, breath: s.breath, breathLevel: s.breathLevel }));
+   } catch {
+     // not kept: the session still works
+   }
+@@ -238,7 +246,7 @@ export function ensureDictionary(): void {
+   // a failed load leaves the rest working (letter-to-sound rules for English)
+   void Promise.allSettled(needs).then(() => {
+     const s = useSing.getState();
+-    const syllables = lyricsToSyllables(s.lyrics, s.lang);
++    const syllables = lyricsToSyllables(s.lyrics, s.lang, s.dialect);
+     useSing.setState({ syllables, cursor: Math.min(s.cursor, Math.max(0, syllables.length - 1)) });
+   });
+ }
+@@ -595,8 +603,8 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
+   if (token !== demoToken) return false;
+   const st = useSing.getState();
+   // read again: the dictionary may have arrived since the words were typed
+-  const own = lyricsToSyllables(st.lyrics, st.lang);
+-  const words = own.length ? own : lyricsToSyllables(la(tune), st.lang);
++  const own = lyricsToSyllables(st.lyrics, st.lang, st.dialect);
++  const words = own.length ? own : lyricsToSyllables(la(tune), st.lang, st.dialect);
+   const shift = tune.octave[nearestBody(body)] * 12 + st.key;
+   // a demo song's own words, unedited: a syllable to each note as written (as `chimera render song`)
+   const { notes, from } =
+@@ -610,7 +618,7 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
+   const bpm = tune.bpm * st.tempo;
+   const t0 = 0.35;
+   // no breath chosen: no `breath` is sent at all, and the plan is the one sung before the voice could breathe in
+-  const plan = planSong(notes, { body, bpm, t0, vibrato: st.vibrato, ...(st.breath > 0 ? { breath: st.breath, breathLevel: st.breathLevel } : {}) });
++  const plan = planSong(notes, { body, bpm, t0, vibrato: st.vibrato, lang: st.lang, ...(st.breath > 0 ? { breath: st.breath, breathLevel: st.breathLevel } : {}) });
+   hooks.onStart?.();
+   const beat = 60 / bpm;
+   let t = t0;
+diff --git a/src/wasm/engine.ts b/src/wasm/engine.ts
+index 24acd72..ec46f64 100644
+--- a/src/wasm/engine.ts
++++ b/src/wasm/engine.ts
+@@ -13,6 +13,12 @@ import type {
+ 
+ export type * from "./types.ts";
+ 
++/**
++ * A named Spanish dialect preset. The three presets (neutro, rioplatense, castellano) and their
++ * switches live in the Rust engine; only the name travels through wasm.
++ */
++export type DialectPreset = "neutro" | "rioplatense" | "castellano";
++
+ interface Catalog {
+   neutral: HumanArtic;
+   bodies: { male: HumanBody; female: HumanBody; child: HumanBody };
+@@ -103,14 +109,14 @@ export class EnglishG2P {
+     this.isLoaded = true;
+   }
+ 
+-  /** Text → phrases of segments. */
+-  toPhrases(text: string): Phrase[] {
+-    return call("g2pPhrases", { text });
++  /** Text → phrases of segments. `dialect` is a Spanish preset name (neutro, rioplatense, castellano). */
++  toPhrases(text: string, lang: Lang = "en", dialect?: DialectPreset): Phrase[] {
++    return call("g2pPhrases", { text, lang, dialect });
+   }
+ 
+   /** One word → segments with lexical stress. `reduce`: weak forms of function words (speech). */
+-  word(w: string, reduce = true): Segment[] {
+-    return call("g2pWord", { word: w, reduce });
++  word(w: string, reduce = true, lang: Lang = "en", dialect?: DialectPreset): Segment[] {
++    return call("g2pWord", { word: w, reduce, lang, dialect });
+   }
+ }
+ 
+@@ -157,11 +163,11 @@ export class MandarinLexicon {
+ 
+ /**
+  * Lyrics → sung syllables through the built-in front ends: pinyin, the Latin-script language
+- * (`lang`: English through the page's dictionary, see EnglishG2P, or Turkish), Korean, Russian,
++ * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish or Spanish), Korean, Russian,
+  * and Mandarin once its lexicon is loaded.
+  */
+-export function lyricsToSyllables(text: string, lang: Lang = "en"): Syllable[] {
+-  return call("lyricsToSyllables", { text, lang });
++export function lyricsToSyllables(text: string, lang: Lang = "en", dialect?: DialectPreset): Syllable[] {
++  return call("lyricsToSyllables", { text, lang, dialect });
+ }
+ 
+ /**
+@@ -186,6 +192,8 @@ export interface PlanOptions {
+   body: BodyMix;
+   /** voice-clock start time (s) */
+   t0: number;
++  /** language front end, for shared-IPA duration differences */
++  lang?: Lang;
+   /** speaking-rate multiplier (>1 = faster) */
+   rate?: number;
+   /** baseline pitch (Hz) */
+@@ -220,7 +228,7 @@ export function planPhrases(phrases: { segments: Segment[]; intonation?: "statem
+  * `breathLevel`: how hard that breath is drawn in, as a multiple of the engine's own level (none
+  * named: 1, a lung pressure of −0.8 times the singing pressure).
+  */
+-export function planSong(notes: SungNote[], options: { body: BodyMix; bpm: number; t0: number; vibrato: number; breath?: number; breathLevel?: number }): Plan {
++export function planSong(notes: SungNote[], options: { body: BodyMix; bpm: number; t0: number; vibrato: number; breath?: number; breathLevel?: number; lang?: Lang }): Plan {
+   return call("planSong", { notes, options });
+ }
+ 
+diff --git a/tests/singing-live.test.ts b/tests/singing-live.test.ts
+index 640eef5..aaae83d 100644
+--- a/tests/singing-live.test.ts
++++ b/tests/singing-live.test.ts
+@@ -6,6 +6,8 @@
+  * same stand-in: a second file mocking the engine module would replace this one's mid-run.
+  */
+ import { afterEach, describe, expect, mock, test } from "bun:test";
++import { readFileSync } from "node:fs";
++import { gunzipSync } from "node:zlib";
+ import { initEngine, WasmVoice } from "./harness.ts";
+ import type { Gesture, Plan } from "../src/wasm/types.ts";
+ const MALE = { female: 0, child: 0 };
+@@ -244,8 +246,17 @@ describe("Sing mode, live keys", () => {
+     // #87's tunes menu left out the contributed demo songs ("Ночной ветер", Daisy Bell)
+     const { DEMO_SONGS, MandarinLexicon } = await import("../src/wasm/engine.ts");
+     const { TUNES } = await import("../src/song/tunes.ts");
+-    // 送别 is in Han characters, read with the lexicon the page fetches (/data/mandarin.txt.gz)
+-    await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
++    // 送别 is in Han characters, read with the lexicon the page fetches (/data/mandarin.txt.gz).
++    // Bun has no DecompressionStream, so serve the file already inflated as the page would receive
++    // it from a server that sends Content-Encoding: gzip. Put fetch back for the files after this one.
++    const realFetch = globalThis.fetch;
++    try {
++      const lexicon = gunzipSync(readFileSync(new URL("../public/data/mandarin.txt.gz", import.meta.url))).toString();
++      globalThis.fetch = (async () => new Response(lexicon)) as unknown as typeof fetch;
++      await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
++    } finally {
++      globalThis.fetch = realFetch;
++    }
+     const melodies = TUNES.map((t) => JSON.stringify(t.phrases.flat()));
+     for (const d of DEMO_SONGS) expect(melodies).toContain(JSON.stringify(d.notes.map(([m, b]) => [m, b])));
+     const songs = TUNES.filter((t) => t.lyrics !== undefined);

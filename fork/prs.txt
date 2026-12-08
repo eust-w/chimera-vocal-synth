@@ -1,0 +1,24 @@
+# Upstream PRs the integration branch carries, merged in this order onto upstream/main.
+# One per line: the PR number (or branch:<name>, one of our own branches on origin), then why we
+# carry it. Drop a line once upstream merges the PR.
+170  engine: vectorised airway step, same samples, ~35% less CPU (base for polyphony #171)
+212  sung release: a final sonorant is held, no "a-men-uh"
+205  English G2P: curly quotes and quoted compounds
+196  Sing: the Tune menu grouped by language
+166  Spectrum: F1/F2 tags don't overlap
+180  Play: the epilarynx control is labelled Ring
+217  ours: plugin pitch bend range from RPN 0 (#114)
+218  ours: musicxml-to-notes hardening (#49)
+185  Voice presets menu, step 1 (#184)
+123  Bestiary: domestic cat
+206  Hindi in Sing (draft upstream)
+169  Body rig: walk and jog, muscle beams
+171  polyphony: chords in the plugin (Voices 1-8) and web app (1-4); resolved by fork/resolve/171.sh
+142  Sing: record live MIDI into the MP4 clip (a Live tune); resolved by fork/resolve/142.sh
+111  sung breath at phrase ends (opt-in Breath and Level dials); resolved by fork/resolve/111.sh
+81   Spanish front end, with Neutro/Rioplatense/Castellano; resolved by fork/resolve/81.sh
+175  Brazilian Portuguese front end; resolved by fork/resolve/175.sh
+139  Polish front end; resolved by fork/resolve/139.sh
+221  Mandarin x/j/q tongue tip forward (ɕ TtX 6.4): not heard as sh
+branch:zh-speak  Speak says Mandarin with tones (ZH); ours only: upstream asked #48 for this
+branch:voice-presence  chink as its own port (vowels regain 1-4 kHz) + a click test that passes real /f v/; ours only: edits a judge

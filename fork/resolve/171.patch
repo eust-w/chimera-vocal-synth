@@ -1,0 +1,388 @@
+diff --git b/crates/chimera-plugin/src/core.rs a/crates/chimera-plugin/src/core.rs
+index dcd8def..7108d15 100644
+--- b/crates/chimera-plugin/src/core.rs
++++ a/crates/chimera-plugin/src/core.rs
+@@ -45,10 +45,12 @@ const VOICE_TAIL: f64 = 1.0;
+ const NO_VOICE: u8 = u8::MAX;
+ /// Notes from the on-screen keys waiting for the audio thread.
+ const MAX_UI_NOTES: usize = 256;
+-/// Pitch bend range, each way (semitones).
++/// Pitch bend range, each way (semitones), until a controller sets it with RPN 0.
+ const BEND_RANGE: f64 = 2.0;
+-/// A note channel's pitch bend range in MPE, each way (semitones): the MPE default.
++/// A note channel's pitch bend range in MPE, each way (semitones): the MPE default, until RPN 0.
+ const MPE_BEND_RANGE: f64 = 48.0;
++/// No registered parameter selected: what CC 101 and 100 at 127 select, and what an NRPN leaves.
++const RPN_NULL: u16 = 0x3fff;
+ /// Full pressure raises the breath by this fraction of the Breath parameter.
+ const PRESSURE_DEPTH: f64 = 0.75;
+ /// How far a full slide moves the brightness from where the note started.
+@@ -241,6 +243,9 @@ pub enum Event {
+     KeyPressure { midi: u8, value: f32 },
+     /// CC 74, 0..1
+     Slide { channel: u8, value: f32 },
++    /// CC 6, 38 and 98–101 (RPN and NRPN selection, data entry), in MIDI units (0–127): RPN 0 sets
++    /// the channel's pitch bend range
++    Control { channel: u8, cc: u8, value: u8 },
+ }
+ 
+ /// A note from the on-screen keys.
+@@ -712,8 +717,14 @@ pub struct Core {
+     /// samples): a slide in it is where the finger landed, not a move
+     slide_landing: [usize; 16],
+     landing: usize,
+-    /// the last bend from any channel: the wheel when MPE is off
++    /// the last bend from any channel, and its channel: the wheel when MPE is off
+     last_bend: f32,
++    last_bend_channel: u8,
++    /// each channel's bend range from RPN 0, each way (semitones); None: `BEND_RANGE`, or
++    /// `MPE_BEND_RANGE` on an MPE note channel. Kept through a reset, as a controller sends it once.
++    bend_range: [Option<f64>; 16],
++    /// each channel's selected registered parameter (MSB << 7 | LSB), or `RPN_NULL`
++    rpn: [u16; 16],
+     /// the channel each key last started on (the on-screen keys: 0)
+     note_channel: [u8; 128],
+     /// the last note started (Speak, Beatbox)
+@@ -810,6 +821,9 @@ impl Core {
+             slide_landing: [0; 16],
+             landing: (SLIDE_LANDING * sample_rate) as usize,
+             last_bend: 0.5,
++            last_bend_channel: 0,
++            bend_range: [None; 16],
++            rpn: [RPN_NULL; 16],
+             note_channel: [0; 128],
+             last_on: None,
+             key_pressure: [0.0; 128],
+@@ -884,7 +898,11 @@ impl Core {
+         // while singing, the notes' own gestures carry the vibrato: a base depth would shake the onset
+         let depth = if self.mode == Mode::Play { p.vibrato as f64 } else { 0.0 };
+         for voice in &mut self.voices {
+-            voice.singer.vibrato = p.vibrato as f64;
++            // Sing's vibrato depth on held vowels, as each voice's own planner sings it
++            if voice.singer.vibrato != p.vibrato as f64 {
++                voice.singer.vibrato = p.vibrato as f64;
++                voice.engine.set_sung_vibrato(voice.singer.vibrato);
++            }
+             // the Breath and Bright dials glide, with the pressure and slide on them (`render`)
+             voice.engine.set_source(&SourcePatch {
+                 vibrato_depth: Some(depth),
+@@ -942,11 +960,14 @@ impl Core {
+     /// Each engine's bend: the key's transposition, the wheel, and its sounding note's own bend.
+     fn update_bend(&mut self) {
+         let mpe = self.params.mpe;
+-        let wheel = if mpe { self.bend[0] } else { self.last_bend };
++        let (wheel, wheel_ch) = if mpe { (self.bend[0], 0) } else { (self.last_bend, self.last_bend_channel as usize) };
++        let wheel = pow(2.0, (wheel as f64 - 0.5) * 2.0 * self.range(wheel_ch) / 12.0);
++        // each channel's range from RPN 0 (or its role's default), read before the voices are borrowed
++        let ranges: [f64; 16] = core::array::from_fn(|c| self.range(c));
+         for voice in &mut self.voices {
+             let ch = voice.expr_channel as usize;
+-            let note = if mpe && ch != 0 { pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * MPE_BEND_RANGE / 12.0) } else { 1.0 };
+-            voice.engine.set_bend(self.key_bend * pow(2.0, (wheel as f64 - 0.5) * 2.0 * BEND_RANGE / 12.0) * note);
++            let note = if mpe && ch != 0 { pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * ranges[ch] / 12.0) } else { 1.0 };
++            voice.engine.set_bend(self.key_bend * wheel * note);
+         }
+     }
+ 
+@@ -1070,6 +1091,37 @@ impl Core {
+         }
+     }
+ 
++    /// A channel's bend range, each way (semitones): its RPN 0, or the default for its role now.
++    fn range(&self, ch: usize) -> f64 {
++        self.bend_range[ch].unwrap_or(if self.params.mpe && ch != 0 { MPE_BEND_RANGE } else { BEND_RANGE })
++    }
++
++    /// A controller's RPN selection or data entry. RPN 0 is the bend range: CC 6 its semitones, CC 38
++    /// its cents. In MPE, RPN 0 on a note channel sets every note channel's range.
++    fn control(&mut self, channel: u8, cc: u8, value: u8) {
++        let ch = (channel & 15) as usize;
++        let value = value.min(127);
++        match cc {
++            101 => self.rpn[ch] = (value as u16) << 7 | (self.rpn[ch] & 0x7f),
++            100 => self.rpn[ch] = (self.rpn[ch] & !0x7f) | value as u16,
++            // an NRPN deselects the RPN, so its data entry can't change the bend range
++            98 | 99 => self.rpn[ch] = RPN_NULL,
++            6 | 38 if self.rpn[ch] == 0 => {
++                let old = self.range(ch);
++                let range = if cc == 6 { value as f64 } else { old.floor() + value.min(99) as f64 / 100.0 };
++                if self.params.mpe && ch != 0 {
++                    for r in &mut self.bend_range[1..] {
++                        *r = Some(range);
++                    }
++                } else {
++                    self.bend_range[ch] = Some(range);
++                }
++                self.update_bend();
++            }
++            _ => {}
++        }
++    }
++
+     /// Every channel's bend, pressure and slide back to rest.
+     fn clear_expression(&mut self) {
+         self.bend = [0.5; 16];
+@@ -1640,6 +1692,7 @@ impl Core {
+             Event::Bend { channel, value } => {
+                 self.bend[(channel & 15) as usize] = value;
+                 self.last_bend = value;
++                self.last_bend_channel = channel & 15;
+                 self.update_bend();
+             }
+             Event::Pressure { channel, value } => {
+@@ -1660,6 +1713,7 @@ impl Core {
+                     self.glide_where(|voice| channel & 15 == voice.expr_channel);
+                 }
+             }
++            Event::Control { channel, cc, value } => self.control(channel, cc, value),
+         }
+     }
+ 
+diff --git b/crates/chimera-plugin/tests/polyphony.rs a/crates/chimera-plugin/tests/polyphony.rs
+index 237ee36..2e6eead 100644
+--- b/crates/chimera-plugin/tests/polyphony.rs
++++ a/crates/chimera-plugin/tests/polyphony.rs
+@@ -651,3 +651,22 @@ fn a_loud_chord_stays_below_full_scale() {
+         assert!(peak(&out) < 1.0 && rms > 0.1, "{mode:?}: peak {}, rms {rms}", peak(&out));
+     }
+ }
++
++#[test]
++fn rpn_0_reaches_every_voice_of_a_chord() {
++    // fork: #217's bend range meets #171's voices. RPN 0 on a note channel sets every note
++    // channel (MPE), so each finger bends by it; on channel 1 it sets the wheel for everyone.
++    let shared = Shared::default();
++    let p = voices(3);
++    let mut c = playing(3, &shared);
++    let cc = |channel, cc, value| (0, Event::Control { channel, cc, value });
++    let rpn = |channel, semitones| [cc(channel, 101, 0), cc(channel, 100, 0), cc(channel, 6, semitones), cc(channel, 101, 127)];
++    let mut events = rpn(1, 12).to_vec();
++    events.extend(rpn(0, 24));
++    events.extend([(0, on(57, 1)), (0, on(61, 2)), (0, Event::Bend { channel: 2, value: 1.0 })]);
++    run(&mut c, &shared, &p, &events, GLIDED, 256);
++    assert!(close(body(&c, 1).bend, 2.0), "a note channel the RPN wasn't sent on, a full bend at ±12: {}", body(&c, 1).bend);
++    assert!(close(body(&c, 0).bend, 1.0), "the other finger: {}", body(&c, 0).bend);
++    run(&mut c, &shared, &p, &[(0, Event::Bend { channel: 0, value: 1.0 })], GLIDED, 256);
++    assert!(close(body(&c, 0).bend, 4.0) && close(body(&c, 1).bend, 8.0), "the wheel at ±24, for both: {} {}", body(&c, 0).bend, body(&c, 1).bend);
++}
+diff --git b/docs/plugin.md a/docs/plugin.md
+index 09729d5..9e0de21 100644
+--- b/docs/plugin.md
++++ a/docs/plugin.md
+@@ -284,7 +284,7 @@ What the voices share, and what is each one's own:
+   one pose, so in Play the head is right for each: only pitch and breath differ. In Sing a voice
+   may be on another syllable, and the head is the mouth of the voice shown. The Pitch dial is a
+   control, so it shows the newest note. The poll sends each voice's note, syllable, press count,
+-  pitch and voicing after its header (`VOICES_HEADER`); `src/ui/voices.ts` holds them for the page.
++  pitch and voicing after its header (`VOICES_HEADER`); `src/ui/liveVoices.ts` holds them for the page.
+ 
+ Lowering Voices stops the notes of the voices taken away. They are rendered for one more second, so
+ their release is heard, and then they cost nothing. Raising it sets each voice that joins to the
+diff --git b/src/audio/AudioEngine.ts a/src/audio/AudioEngine.ts
+index 5ddba9d..1411e71 100644
+--- b/src/audio/AudioEngine.ts
++++ a/src/audio/AudioEngine.ts
+@@ -11,7 +11,7 @@ import type { ToWorklet, FromWorklet, TelemetryMessage, PlannedMessage, Creature
+ import type { BodyMix } from "../wasm/types.ts";
+ import type { HumanArtic } from "../wasm/types.ts";
+ import type { VoiceSource } from "../wasm/types.ts";
+-import { followWorkletVoices } from "../ui/voices.ts";
++import { followWorkletVoices } from "../ui/liveVoices.ts";
+ 
+ type Listener = (t: TelemetryMessage) => void;
+ 
+@@ -439,6 +439,10 @@ export class AudioEngine {
+     this.send({ type: "release", tag });
+   }
+ 
++  setSungVibrato(cents: number): void {
++    this.send({ type: "sungVibrato", cents });
++  }
++
+   /** Gestures planned on the main thread, times relative to arrival + lead (live playing), for voice 0 or another voice of a chord. */
+   scheduleGestures(gestures: import("../wasm/types.ts").Gesture[], lead = 0.006, voice = 0): void {
+     this.send({ type: "schedule", gestures, segments: [], end: 0, id: ++this.speakId, replace: false, lead, ...(voice ? { voice } : {}) });
+diff --git b/src/ui/components/AnatomyView.tsx a/src/ui/components/AnatomyView.tsx
+index fb89097..c5943a7 100644
+--- b/src/ui/components/AnatomyView.tsx
++++ a/src/ui/components/AnatomyView.tsx
+@@ -6,7 +6,7 @@ import { engine } from "../../audio/AudioEngine.ts";
+ import { sameBody } from "../body.ts";
+ import { useStore } from "../store.ts";
+ import { VoiceModel } from "../analysis.ts";
+-import { voicedPitches } from "../voices.ts";
++import { voicedPitches } from "../liveVoices.ts";
+ import { useModel } from "../useModel.ts";
+ import { cssScale } from "../useCanvas.ts";
+ import { V } from "../colors.ts";
+diff --git b/src/ui/components/PianoRoll.tsx a/src/ui/components/PianoRoll.tsx
+index 3f7045b..c26a020 100644
+--- b/src/ui/components/PianoRoll.tsx
++++ a/src/ui/components/PianoRoll.tsx
+@@ -3,7 +3,7 @@ import { usePhosphor } from "../usePhosphor.ts";
+ import { engine } from "../../audio/AudioEngine.ts";
+ import { useStore } from "../store.ts";
+ import { roll, tickSinging } from "../singing.ts";
+-import { liveVoices } from "../voices.ts";
++import { liveVoices } from "../liveVoices.ts";
+ import { TEXT, V } from "../colors.ts";
+ import { beam, beamPts, label, LABEL_MIN, labelWidth, type Pt, seg } from "../render/vector.ts";
+ import { nearestBody } from "../body.ts";
+diff --git b/src/ui/components/SingPanel.tsx a/src/ui/components/SingPanel.tsx
+index 895b39a..e688114 100644
+--- b/src/ui/components/SingPanel.tsx
++++ a/src/ui/components/SingPanel.tsx
+@@ -16,7 +16,7 @@ import { Chip, Screen } from "./Screen.tsx";
+ import { LangPick } from "./LangPick.tsx";
+ import { EncoderPages } from "./Encoder.tsx";
+ import { noteName } from "./VoiceControls.tsx";
+-import { voicedPitches } from "../voices.ts";
++import { voicedPitches } from "../liveVoices.ts";
+ import type { InfoFn } from "./AnatomyView.tsx";
+ 
+ /** epilarynx narrowing for the singer's ring (measured: +3 to +12 dB at 2.4–3.6 kHz, adult male) */
+diff --git b/src/ui/components/SpectrumView.tsx a/src/ui/components/SpectrumView.tsx
+index 5dd74c5..eaf1009 100644
+--- b/src/ui/components/SpectrumView.tsx
++++ a/src/ui/components/SpectrumView.tsx
+@@ -5,7 +5,7 @@ import { sameBody } from "../body.ts";
+ import { useStore } from "../store.ts";
+ import { useModel } from "../useModel.ts";
+ import { VoiceModel } from "../analysis.ts";
+-import { voicedPitches } from "../voices.ts";
++import { voicedPitches } from "../liveVoices.ts";
+ import { TEXT, V } from "../colors.ts";
+ import { beam, beamPts, label, LABEL_MIN, labelWidth, type Pt, seg } from "../render/vector.ts";
+ 
+diff --git b/src/ui/liveVoices.ts a/src/ui/liveVoices.ts
+new file mode 100644
+index 0000000..c71c95b
+--- /dev/null
++++ a/src/ui/liveVoices.ts
+@@ -0,0 +1,55 @@
++/**
++ * The voices of a chord, one for each finger (docs/plugin.md, "Voices"): in the plugin as its last
++ * poll found them (all 8, with one voice too), in the web app as the worklet's last telemetry did
++ * (empty while one voice plays).
++ * The pitch lines and readouts read it each frame (mutated in place: no re-render per message).
++ */
++
++/** What is known of one voice. */
++export interface LiveVoice {
++  /** the note it sounds (−1: none) */
++  note: number;
++  /** the syllable it sings (−1: none) */
++  sung: number;
++  /** the presses it has taken */
++  serial: number;
++  /** the pitch its folds make now (Hz), and how voiced they are (0 to 1) */
++  f0: number;
++  voicing: number;
++}
++
++export const liveVoices: {
++  voices: LiveVoice[];
++  shown: number;
++  clock: number;
++  polls: number;
++  /** in the web app, the note each voice sounds (−1: none), as Sing and Play gave them */
++  notes: number[];
++} = { voices: [], shown: 0, clock: 0, polls: 0, notes: [] };
++
++/** Voicing above this is a voice heard singing, as the readouts count it. */
++export const VOICED = 0.3;
++
++/** The pitches the voices of a chord sing now (Hz), lowest first; null while one voice plays. */
++export function voicedPitches(): number[] | null {
++  if (!liveVoices.voices.length) return null;
++  return liveVoices.voices
++    .filter((v) => v.voicing > VOICED && v.f0 > 0)
++    .map((v) => v.f0)
++    .sort((a, b) => a - b);
++}
++
++/** A worklet's telemetry of a chord's voices (the web app): each voice's pitch, and the one shown. */
++export function followWorkletVoices(pitches: { f0: number; voicing: number }[] | undefined, shown: number, clock: number): void {
++  if (!pitches) {
++    if (liveVoices.voices.length) liveVoices.voices = [];
++    return;
++  }
++  liveVoices.voices = pitches.map((p, v) => ({ note: liveVoices.notes[v] ?? -1, sung: -1, serial: 0, f0: p.f0, voicing: p.voicing }));
++  liveVoices.shown = shown;
++  liveVoices.clock = clock;
++  liveVoices.polls++;
++}
++
++// the end-to-end checks read the voices (tools/e2e.ts, tools/plugin-e2e.ts)
++if (typeof window !== "undefined") (window as unknown as { __chimeraVoices: typeof liveVoices }).__chimeraVoices = liveVoices;
+diff --git b/src/ui/pluginState.ts a/src/ui/pluginState.ts
+index 251fafc..3ad56eb 100644
+--- b/src/ui/pluginState.ts
++++ a/src/ui/pluginState.ts
+@@ -7,7 +7,7 @@ import { ARTIC_PARAMS, SOURCE_PARAMS, clipboardShortcuts, dbToVolume, gestureOpe
+ import type { BeatStep, BodyMix, HumanArtic, Syllable, VoiceSource } from "../wasm/engine.ts";
+ import { TELE_LABELS, decodeTelemetry } from "../worklet/telemetry.ts";
+ import { clearPluginNotes, followPluginVoices, roll, useSing } from "./singing.ts";
+-import { liveVoices, type LiveVoice } from "./voices.ts";
++import { liveVoices, type LiveVoice } from "./liveVoices.ts";
+ import { followSpoken, useSpeech } from "./speech.ts";
+ import { useStore } from "./store.ts";
+ 
+diff --git b/src/ui/singing.ts a/src/ui/singing.ts
+index 622d7ca..df00534 100644
+--- b/src/ui/singing.ts
++++ a/src/ui/singing.ts
+@@ -18,7 +18,7 @@ import type { Gesture } from "../wasm/types.ts";
+ import { nearestBody, type BodyMix } from "./body.ts";
+ import { isLatin, TUNES } from "../song/tunes.ts";
+ import { fitSong, la } from "../song/fit.ts";
+-import { liveVoices, type LiveVoice } from "./voices.ts";
++import { liveVoices, type LiveVoice } from "./liveVoices.ts";
+ import { VoiceAlloc, MAX_VOICES } from "./voiceAlloc.ts";
+ 
+ /** A note on the piano roll, on the voice clock (s); t1 is null while it is held. */
+diff --git b/src/ui/store.ts a/src/ui/store.ts
+index ce1ecd5..09be274 100644
+--- b/src/ui/store.ts
++++ a/src/ui/store.ts
+@@ -9,7 +9,7 @@ import type { ParamDef } from "../wasm/types.ts";
+ import { BEAT_PRESETS, BASS_NOTE, beatReady, parseBeat, type BeatStep } from "../wasm/engine.ts";
+ import { alloc, setVoiceCount, showFirstVoice, showNewestVoice, singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
+ import { MAX_VOICES } from "./voiceAlloc.ts";
+-import { liveVoices } from "./voices.ts";
++import { liveVoices } from "./liveVoices.ts";
+ import { stopSpeaking } from "./speech.ts";
+ import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
+ 
+diff --git b/src/worklet/processor.ts a/src/worklet/processor.ts
+index 3c79a8a..7e1fe3e 100644
+--- b/src/worklet/processor.ts
++++ a/src/worklet/processor.ts
+@@ -63,7 +63,7 @@ class ChimeraProcessor extends AudioWorkletProcessor {
+   /** the chord limiter, whose buffer takes the sum of the voices (made with the second voice) */
+   private mix = 0;
+   /** what every voice plays from, for a voice made later: the body, the pose and the dials */
+-  private shared: { body: BodyMix | null; artic: Record<string, number>; tipFree: boolean | undefined; source: Record<string, number> } = { body: null, artic: {}, tipFree: undefined, source: {} };
++  private shared: { body: BodyMix | null; artic: Record<string, number>; tipFree: boolean | undefined; source: Record<string, number>; sungVibrato: number | undefined } = { body: null, artic: {}, tipFree: undefined, source: {}, sungVibrato: undefined };
+   private failed = false;
+   private telemetryOn = true;
+   private blocks = 0;
+@@ -165,6 +165,7 @@ class ChimeraProcessor extends AudioWorkletProcessor {
+       if (s.body) x.engine_set_body(h, s.body.female, s.body.child);
+       this.setArtic(h, s.artic, s.tipFree);
+       this.setSource(h, s.source);
++      if (s.sungVibrato !== undefined) x.engine_set_sung_vibrato(h, s.sungVibrato);
+       this.engines.push(h);
+     }
+     if (n > 1 && !this.mix) this.mix = x.mix_new(sampleRate);
+@@ -257,7 +258,9 @@ class ChimeraProcessor extends AudioWorkletProcessor {
+         for (const e of this.engines) x.engine_release(e, m.tag);
+         break;
+       case "sungVibrato":
+-        x.engine_set_sung_vibrato(h, m.cents);
++        // every voice of a chord sings with Sing's vibrato depth, and a voice that joins later too
++        this.shared.sungVibrato = m.cents;
++        for (const e of this.engines) x.engine_set_sung_vibrato(e, m.cents);
+         break;
+       case "beat": {
+         const n = m.steps ? writeSteps(this.mem, x.engine_records(h), m.steps) : 0;
