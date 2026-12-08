@@ -21,6 +21,7 @@ const EXAMPLES: Record<Lang, string[]> = {
   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
   tr: ["Merhaba, nasılsın?", "Bugün hava çok güzel.", "Türkçe konuşabiliyor musun?", "Şu köşe yaz köşesi, şu köşe kış köşesi."],
   es: ["Hola. ¿Me oyes?", "El rápido zorro marrón salta sobre el perro perezoso.", "Cada sonido es aire que pasa por una garganta.", "En medio de la guerra, el país luchaba por mantener un caldo caliente."],
+  zh: ["你好，我是中国人。", "妈，麻，马，骂。", "今天天气很好。", "你会说中文吗？"],
   fi: ["Hei, kuuletko minua?", "Revontulet leiskuvat talven yllä.", "Vesihiisi sihisi hississä.", "Yöllä Suomi soi hiljaa.", "Ärrän kierrän ympäri orren, ässän pistän taskuun."],
   pt: ["Boa noite. O português do Brasil já fala.", "Cada som aqui é ar a mover-se numa garganta.", "A rápida raposa marrom salta sobre o cão preguiçoso.", "Feliz, comum, aqui: a vida no Brasil é calma."],
   pl: ["Dzień dobry, jak się masz?", "Dziękuję bardzo.", "Czy mówisz po polsku?", "Trzej szczęśliwi chłopcy grzybów szukają w trzcinie."],

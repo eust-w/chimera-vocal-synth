@@ -336,6 +336,21 @@ pub fn polish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Mandarin text (Han characters or toned pinyin) through its front end and the phrase planner,
+/// its tones drawn as pitch. `render mandarin <out> ["你好。"] [body]`
+pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/mandarin");
+    let text = arg(a, 1, "你好，我是中国人。");
+    let body_name = arg(a, 2, "male");
+    let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
+    let s = say_phrases(&chimera::phonetics::mandarin::to_phrases(text, &g2p()?, &lex), body_name, false, Lang::Zh)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
 /// The demo songs, and a live-style key sequence. `render song [outdir] [body]`
 pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let out_dir = arg(a, 0, "out/song");

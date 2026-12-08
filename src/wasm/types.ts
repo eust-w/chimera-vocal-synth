@@ -179,6 +179,8 @@ export interface Segment {
   glide?: number;
   /** a long sound: this many times the duration rules' length (Turkish's vowel before ğ) */
   length?: number;
+  /** a Mandarin syllable's tone (1-4, 5 neutral), on its vowel: drawn as a pitch contour */
+  tone?: number;
 }
 
 /** What the engine will not say as written in a piece of IPA text (see `skippedIpa`). */
@@ -206,9 +208,9 @@ export interface Plan {
 }
 
 /** The language Latin-script words are read in: their script can't tell English, Turkish, Spanish,
- *  Finnish, Brazilian Portuguese and Polish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
+ *  Finnish, Brazilian Portuguese and Polish apart (Mandarin reads them as English), so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
  *  their own front ends. */
-export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl";
+export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl" | "zh";
 
 export interface Phrase {
   segments: Segment[];

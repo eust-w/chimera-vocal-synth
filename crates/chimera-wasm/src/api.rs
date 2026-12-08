@@ -155,6 +155,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 Lang::Fi => finnish::to_phrases(&text),
                 Lang::Pt => portuguese::to_phrases(&text),
                 Lang::Pl => polish::to_phrases(&text),
+                Lang::Zh => chimera::phonetics::mandarin::to_phrases(&text, &st.g2p, &st.mandarin),
             };
             to_json(&phrases)
         }
@@ -163,7 +164,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
             let reduce = arg::<Option<bool>>(req, "reduce")?.unwrap_or(true);
             let lang = arg::<Option<Lang>>(req, "lang")?.unwrap_or_default();
             match lang {
-                Lang::En => to_json(&st.g2p.word(&word, reduce)),
+                Lang::En | Lang::Zh => to_json(&st.g2p.word(&word, reduce)),
                 Lang::Tr => to_json(&turkish::word(&word, true)),
                 Lang::Es => {
                     let mut es = SpanishG2P::new();
@@ -204,6 +205,8 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
             &st.g2p,
             arg::<Option<Lang>>(req, "lang")?.unwrap_or_default(),
         )),
+        // Mandarin speech: Han characters once the lexicon is loaded, toned pinyin, English words
+        "zhPhrases" => to_json(&chimera::phonetics::mandarin::to_phrases(&arg::<String>(req, "text")?, &st.g2p, &st.mandarin)),
         // ---------------------------------------------------------------- creatures
         "creaturePreview" => {
             let id: String = arg(req, "id")?;

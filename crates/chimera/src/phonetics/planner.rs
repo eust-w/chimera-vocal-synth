@@ -326,6 +326,8 @@ pub struct TimedSegment<'a> {
     pub breathy: Option<bool>,
     pub lateral_release: bool,
     pub glide: Option<f64>,
+    pub tone: Option<u8>,
+    pub word_end: bool,
 }
 
 /// What [`plan_timed`] returns besides the gestures.
@@ -354,6 +356,8 @@ struct Seg<'a> {
     lateral_release: bool,
     /// a glide off the vowel before it, reached over this long (s): see `Segment::glide`
     glide: Option<f64>,
+    tone: Option<u8>,
+    word_end: bool,
 }
 
 /// glottal abduction of breathy voice: /ɦ/'s, a gap the folds still vibrate across
@@ -456,6 +460,8 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
             breathy: s.breathy,
             lateral_release: s.lateral_release,
             glide: s.glide,
+            tone: s.tone,
+            word_end: s.word_end == Some(true),
         }
     });
     let mut gestures = Vec::new();
@@ -485,10 +491,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             };
             for (i, p) in parts.iter().enumerate() {
                 let dur = base * shares.get(i).copied().unwrap_or(1.0);
-                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, short_ramp: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, lateral_release: false, glide: None });
+                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, short_ramp: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, lateral_release: false, glide: None, tone: s.tone, word_end: s.word_end && i + 1 == parts.len() });
             }
         } else {
-            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release, glide: s.glide });
+            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, lateral_release: s.lateral_release, glide: s.glide, tone: s.tone, word_end: s.word_end });
         }
     }
     for s in segs.iter_mut() {
@@ -784,9 +790,37 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             nuclear = i as isize;
         }
     }
+    // lexical tones (Mandarin): the last toned syllable is the phrase's end (a full third tone)
+    let last_toned = v_idx.iter().rev().find(|&&i| segs[i].tone.is_some()).copied();
+    let mut prev_tone: Option<u8> = None;
     for (n, &i) in v_idx.iter().enumerate() {
         let s = &segs[i];
         let Span { t0, t1 } = times[i];
+        if let Some(tone) = s.tone {
+            // a diphthong's later halves are the same syllable: drawn with its first
+            if s.glide_from {
+                continue;
+            }
+            // the syllable's voiced rhyme: to its word end (the vowel's halves, a nasal coda)
+            let mut e = i;
+            while e + 1 < segs.len() && !segs[e].word_end {
+                e += 1;
+            }
+            let end_t = times[e].t1;
+            // and its onset: a voiced initial (m n l r) already says the tone
+            let mut k = i;
+            while k > 0 && !segs[k - 1].word_end && segs[k - 1].vowel.is_none() {
+                k -= 1;
+            }
+            let start = times[k].t0;
+            let decl = 1.0 - 0.1 * (t0 - o.t0) / total;
+            let last = Some(i) == last_toned;
+            let question = last && o.intonation == Some(Intonation::Question);
+            let contour = tone_contour(tone, prev_tone, last);
+            tone_gestures(&contour, f0 * decl * if question { QUESTION_RAISE } else { 1.0 }, start, t0, end_t, gestures);
+            prev_tone = Some(tone);
+            continue;
+        }
         // pitch holds through the consonants up to the next vowel (instead of sagging to the base)
         let hold = if n < v_idx.len() - 1 { js_max(t1, times[v_idx[n + 1]].t0 - 0.03) } else { t1 };
         let mut target: f64;
@@ -836,6 +870,51 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     }
     let last = times.last().map_or((end, end), |x| (x.t0, x.t1));
     Timing { end, last }
+}
+
+/// Chao's five pitch levels (1 low .. 5 high) in semitones from the speaker's base pitch: level 1
+/// a little under it, level 5 about an octave's two-thirds above (a speaker's tone range).
+fn chao_st(level: f64) -> f64 {
+    -2.0 + (level - 1.0) * 2.5
+}
+
+/// A question's last syllable keeps its tone, raised (about 2 semitones)
+const QUESTION_RAISE: f64 = 1.12;
+
+/// A Mandarin tone as (share of the rhyme, Chao level) points: 1 high level (55), 2 rising (35),
+/// 3 low (21; dipping and rising, 214, at a phrase's end), 4 high falling (51), and the neutral
+/// tone a short level that follows the tone before it (after 1 low-mid, after 3 higher).
+pub fn tone_contour(tone: u8, prev: Option<u8>, phrase_end: bool) -> &'static [(f64, f64)] {
+    match tone {
+        1 => &[(0.0, 5.0), (1.0, 5.0)],
+        2 => &[(0.0, 3.0), (0.3, 2.8), (1.0, 5.0)],
+        3 if phrase_end => &[(0.0, 2.0), (0.45, 1.0), (1.0, 4.0)],
+        3 => &[(0.0, 2.0), (0.6, 1.0), (1.0, 1.0)],
+        4 => &[(0.0, 5.0), (0.15, 5.0), (1.0, 1.0)],
+        _ => match prev {
+            Some(1) => &[(0.0, 2.5), (1.0, 2.0)],
+            Some(2) => &[(0.0, 3.0), (1.0, 2.5)],
+            Some(3) => &[(0.0, 4.0), (1.0, 4.0)],
+            Some(4) => &[(0.0, 1.5), (1.0, 1.0)],
+            _ => &[(0.0, 2.5), (1.0, 2.5)],
+        },
+    }
+}
+
+/// Pitch gestures drawing `contour` over a rhyme from `a` to `b` around `hz`, the first level held
+/// from the syllable's `start`: one gesture per point, each fading into the next (raised-cosine
+/// ramps sum to one).
+fn tone_gestures(contour: &[(f64, f64)], hz: f64, start: f64, a: f64, b: f64, out: &mut Vec<Gesture>) {
+    let d = js_max(0.02, b - a);
+    let at = |k: usize| a + contour[k].0 * d;
+    for (k, &(_, level)) in contour.iter().enumerate() {
+        let t = at(k);
+        let ramp_in = if k == 0 { 0.03 } else { t - at(k - 1) };
+        let ramp_out = if k + 1 < contour.len() { at(k + 1) - t } else { 0.03 };
+        let t0 = if k == 0 { js_min(start, t) } else { t };
+        let hz = hz * crate::math::pow(2.0, chao_st(level) / 12.0);
+        out.push(Gesture::new(t0, t, js_max(0.005, ramp_in), js_max(0.005, ramp_out), 6.0, one(ControlKey::F0, hz)).label("tone"));
+    }
 }
 
 /// The share of an affricate's span that is closure, the rest being frication (the TSP speakers'

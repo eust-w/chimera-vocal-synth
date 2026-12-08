@@ -38,6 +38,9 @@ pub fn phrases_in(text: &str, g2p: &english::EnglishG2P, lang: syllables::Lang) 
         // Spanish with its neutral preset (the dialect is the browser's `g2pPhrases`)
         syllables::Lang::Es => spanish::SpanishG2P::new().to_phrases(text),
         syllables::Lang::En => g2p.to_phrases(text),
+        // Mandarin with no lexicon here: toned pinyin is read, Han characters need
+        // `mandarin::to_phrases` with a loaded one (the browser's `zhPhrases`)
+        syllables::Lang::Zh => mandarin::to_phrases(text, g2p, &mandarin::MandarinLexicon::new()),
     }
 }
 
@@ -97,6 +100,11 @@ pub struct Segment {
     /// before ğ, "dağ" [daː]); None: as they give. An explicit `dur` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// a Mandarin syllable's lexical tone (1-4, 5 neutral), on its vowel: speech draws it as a
+    /// pitch contour over the syllable's voiced rhyme (to its `word_end`) instead of the intonation's
+    /// accents. None: no tone
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<u8>,
 }
 
 impl Segment {
@@ -203,6 +211,10 @@ pub struct Syllable {
     /// their second, more open target (~0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offglide_share: Option<f64>,
+    /// the lexical tone its front end read (Mandarin: 1-4, 5 neutral), after sandhi. A song
+    /// follows its melody instead, so it stays out of the JSON; speech (`mandarin::to_phrases`) says it
+    #[serde(skip)]
+    pub tone: Option<u8>,
 }
 
 /// Which end of its sung vowel a pitch bend sits at.

@@ -13,12 +13,16 @@
 //! - Tones are read, not sung: a song follows its melody. They decide the sandhi above and the
 //!   neutral tone's reduced vowel, and wait for speech to be drawn as pitch.
 //!
+//! [`to_phrases`] says them (the Speak tab): each syllable's tone, after sandhi, rides on its vowel
+//! and the planner draws it as a pitch contour.
+//!
 //! [`Pinyin`] reads Mandarin typed as pinyin instead, with no lexicon: a Latin word that carries
 //! tones (marks, "nǐhǎo", or numbers, "ni3 hao3") and parses as pinyin. Toneless words stay
 //! English.
 
-use super::syllables::FrontEnd;
-use super::{Segment, Syllable};
+use super::syllables::{FrontEnd, Lang, WordSource, lyrics_in};
+use super::Phrase;
+use super::{Intonation, Segment, Syllable};
 use std::collections::HashMap;
 
 pub fn is_han(c: char) -> bool {
@@ -390,6 +394,7 @@ pub fn pinyin_syllable(py: &str, text: &str) -> Option<Syllable> {
         closing: Some(CLOSING),
         voice_lag: initial(ini).and_then(|(ipa, aspirated)| voice_lag(ipa, aspirated)),
         onset_share: Some(ONSET_SHARE),
+        tone: Some(t),
         ..Default::default()
     })
 }
@@ -649,4 +654,60 @@ impl FrontEnd for Pinyin {
         third_tones(&mut py);
         sy.iter().zip(&py).filter_map(|((text, _), p)| pinyin_syllable(p, text)).collect()
     }
+}
+
+/// Phrase punctuation, Chinese and Latin: a phrase ends at each, a question at ？ and ?.
+fn is_phrase_punct(c: char) -> bool {
+    matches!(c, '。' | '！' | '？' | '，' | '、' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
+}
+
+/// Mandarin text (Han characters with `zh` loaded, or toned pinyin) → phrases of speech segments,
+/// one per stretch between punctuation. A Mandarin syllable is a word (each character lights as
+/// it's said); its vowel carries the tone, a full tone stressed and the neutral tone not. Latin
+/// words without tones are read as English (`g2p`), as Sing reads them.
+pub fn to_phrases(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon) -> Vec<Phrase> {
+    let mut phrases = Vec::new();
+    let mut part = String::new();
+    let mut flush = |part: &mut String, delim: Option<char>| {
+        let syls = lyrics_in(part, g2p, zh, Lang::Zh);
+        part.clear();
+        let mut segments: Vec<Segment> = Vec::new();
+        let mut words: Vec<String> = Vec::new();
+        let mut word = String::new();
+        for s in &syls {
+            let mut nucleus = s.nucleus.clone();
+            if let Some(t) = s.tone {
+                nucleus.tone = Some(t);
+                nucleus.stress = Some(u8::from(t != 5));
+            }
+            segments.extend(s.onset.iter().cloned());
+            segments.push(nucleus);
+            segments.extend(s.coda.iter().cloned());
+            word.push_str(&s.text);
+            if s.tone.is_some() || s.word_end {
+                if let Some(last) = segments.last_mut() {
+                    last.word_end = Some(true);
+                }
+                words.push(std::mem::take(&mut word));
+            }
+        }
+        if segments.is_empty() {
+            return;
+        }
+        let (intonation, pause) = match delim {
+            Some('？' | '?') => (Intonation::Question, 0.35),
+            Some('。' | '！' | '.' | '!' | '\n') | None => (Intonation::Statement, 0.35),
+            Some(_) => (Intonation::Statement, 0.18),
+        };
+        phrases.push(Phrase { segments, intonation, pause, words });
+    };
+    for c in text.chars() {
+        if is_phrase_punct(c) {
+            flush(&mut part, Some(c));
+        } else {
+            part.push(c);
+        }
+    }
+    flush(&mut part, None);
+    phrases
 }

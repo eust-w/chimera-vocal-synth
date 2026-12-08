@@ -21,6 +21,7 @@ usage: chimera <command> [args] [--float]
   render text    <out> [\"English text.\"] [male|female|child]
   render turkish <out> [\"Türkçe metin.\"] [male|female|child]
   render spanish <out> [\"Texto español.\"] [male|female|child] [--dialect neutro|rioplatense|castellano]
+  render mandarin <out> [\"你好。\"] [male|female|child]
   render finnish <out> [\"Suomenkielinen teksti.\"] [male|female|child]
   render portuguese <out> [\"Texto brasileiro.\"] [male|female|child]
   render polish  <out> [\"Polski tekst.\"] [male|female|child]
@@ -116,6 +117,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "text" => render::text(&ctx, rest),
                 "turkish" => render::turkish(&ctx, rest),
                 "spanish" => render::spanish(&ctx, rest),
+                "mandarin" => render::mandarin(&ctx, rest),
                 "finnish" => render::finnish(&ctx, rest),
                 "portuguese" => render::portuguese(&ctx, rest),
                 "polish" => render::polish(&ctx, rest),
