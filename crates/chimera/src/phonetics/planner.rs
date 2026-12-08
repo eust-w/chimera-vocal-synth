@@ -47,9 +47,19 @@ const BREATH_SUNG_AT: f64 = 0.06;
 /// voicing share the lung pressure, which takes a glottis about as wide as the constriction
 /// (Stevens 1971; Elie & Laprie's "regime B"). Here that is a mean glottal area of about 0.13 cm²,
 /// through constrictions of 0.10-0.18. The pressure behind the constriction then rises and the
-/// voicing weakens by itself, most in /z/, whose constriction is the narrowest. 0.12-0.14 match the
-/// TSP speakers' voicing better; `an_f_does_not_click` stops them (hill-climb log, experiments 23 and 32).
-const VOICED_FRICATIVE_OPENING: f64 = 0.09;
+/// voicing weakens by itself, most in /z/, whose constriction is the narrowest. Held at 0.09 while
+/// `an_f_does_not_click` read the vowel's last pulses as a click (hill-climb log, experiments 23 and
+/// 32, lead 38); at 0.13 his /v/'s voicing falls toward the speakers' (fork entry, 2026-12-08).
+const VOICED_FRICATIVE_OPENING: f64 = 0.13;
+/// Places whose stop closes with the tip or blade across the palate (the flat-blade gesture).
+const FLAT_CLOSURE_PLACES: [&str; 5] = ["alveolar", "dental", "postalveolar", "retroflex", "alveolo-palatal"];
+/// The flat blade starts this long before a stop's span (s), as the tongue's approach does.
+const FLAT_LEAD: f64 = 0.04;
+/// Its ramps (s): the groove is back a ramp's length before the release.
+/// An affricate's closure: the teeth source at the gain it had before Birkholz's (3.0 of 4.53·10⁻⁶),
+/// a stopgap until the closure's breath is its own source.
+const AFFRICATE_CLOSURE_GROOVE: f64 = 3.0 / 4.53;
+const FLAT_RAMP: f64 = 0.015;
 /// /ð/ after a nasal keeps a small opening: the speakers' has no dip there, nasal level throughout, and
 /// this reads about their level (hill-climb log, experiment 24).
 const DH_OPENING: f64 = 0.035;
@@ -634,6 +644,24 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         // as a lateral and the stop can disappear (Speak reports: "alto" → "allo", "caldo" → "calo").
         if def.manner == Manner::Stop && s.lateral_release {
             gestures.push(Gesture::new(t0 - 0.07, t1 - 0.02, 0.04, 0.018, 125.0, one(ArticKey::Lateral, 0.0)).label("lateral release"));
+        }
+        // a tip or blade closing is a flat slit across the palate, not a sibilant's groove: its sheet
+        // of air drives no obstacle source at the teeth. With one, a /t d/ after a vowel hissed 5-8 ms
+        // past its span's start (stop_spans). Back to the groove before the release, so the burst
+        // keeps it, and an affricate's frication. An affricate's closure keeps the obstacle source at its
+        // level before the teeth source rose (AFFRICATE_CLOSURE_GROOVE): its hiss is part of what sets
+        // /tʃ/'s breathy closing apart from /dʒ/'s voiced one, yet must stay under frication's level
+        // (affricates.rs, both)
+        if matches!(def.manner, Manner::Stop | Manner::Affricate) && FLAT_CLOSURE_PLACES.contains(&def.place) {
+            let affricate = def.manner == Manner::Affricate;
+            let release = if affricate { t0 + dur * AFFRICATE_CLOSURE } else { t1 };
+            // out of a sibilant (the /s/ of /st/) the tongue closes from its groove: no flat slit
+            let from_groove = prev_seg.and_then(|p| p.def.as_ref()).is_some_and(|d| d.manner == Manner::Fricative && FLAT_CLOSURE_PLACES.contains(&d.place));
+            let start = t0 - FLAT_LEAD;
+            let groove = if affricate { AFFRICATE_CLOSURE_GROOVE } else { 0.0 };
+            if !from_groove && release - 2.0 * FLAT_RAMP > start {
+                gestures.push(Gesture::new(start, release - 2.0 * FLAT_RAMP, FLAT_RAMP, FLAT_RAMP, 1.0, one(ControlKey::GROOVE, groove)).label("flat blade"));
+            }
         }
         // nasality: the velum lowers in anticipation (into the preceding vowel, as in English). The
         // port opens about 37 ms before the span and seals about 29 ms after it, as its lag isn't

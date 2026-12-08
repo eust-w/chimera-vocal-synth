@@ -103,7 +103,7 @@ fn one_voice_sounds_as_it_did_before_polyphony() {
     let speak = Settings { mode: Mode::Speak, ..Default::default() };
     let beatbox = Settings { mode: Mode::Beatbox, artic: beat_ready(sing.body), ..Default::default() };
     let pads: Vec<(usize, Event)> = vec![(500, on(36, 0)), (9000, on(64, 0)), (15000, on(38, 0)), (30000, on(67, 0)), (40000, off(64)), (60000, off(67)), (70000, on(42, 0))];
-    let cases = [("sing", sing, performance(), 0xbed5010e2e687de8u64), ("play", play, performance(), 0x61ac1399663bf617), ("speak", speak, performance(), 0x324017c331cb7f17), ("beatbox", beatbox, pads, 0xe32719fbea2be333)];
+    let cases = [("sing", sing, performance(), 0x918934d6af747ff7u64), ("play", play, performance(), 0x3edc1099305542d5), ("speak", speak, performance(), 0x9086b47aa68bb110), ("beatbox", beatbox, pads, 0xd15051e088d070d2)];
     let mut moved = Vec::new();
     for (name, settings, events, expected) in cases {
         let shared = Shared::default();
@@ -144,7 +144,7 @@ fn expression_while_others_rest() -> [Vec<f32>; 2] {
 #[test]
 fn one_voice_follows_its_finger_on_the_sample_as_before_polyphony() {
     let got = expression_while_others_rest().map(|x| fingerprint(&x));
-    assert_eq!(got.map(|h| format!("{h:#x}")), [0xe264a69735a5212fu64, 0x6024b109e039d3b5].map(|h| format!("{h:#x}")));
+    assert_eq!(got.map(|h| format!("{h:#x}")), [0xab71bc6051a53b81u64, 0x3114eb5e57d95383].map(|h| format!("{h:#x}")));
 }
 
 fn voices(n: usize) -> VoiceParams {

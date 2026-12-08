@@ -2891,3 +2891,128 @@ of Mandarin, Japanese and Korean confirms it; revert `TtX` to 5.85 if one does n
 
 Not checked: a native listener, a Mandarin recognizer. sh stays below the 3.6 kHz average; Beijing
 retroflexes run low, and Russian ш ж share it.
+
+## Fork: the f/v click test reads the onset's rise, not its ratio to the fricative (lead 38, 2026-12-08)
+
+`an_f_does_not_click` compared the loudest 2 ms peak from 20 ms before /f v/ with the median 2 ms
+peak of their first 30 ms (limit 6 dB). After a vowel that window holds the vowel's last pulses. On
+the TSP speakers' /f v/ between vowels, measured the same way: women /f/ +16.8, /v/ +16.7 dB, men /f/
++20.1, /v/ +19.0 (medians of 106, 67, 95, 64 tokens), 96–100 % over the limit. The male synth's /ɑvɑ/
+read +6.0 and set the test.
+
+- **The click it was written for**, recreated by undoing experiment 19's two geometry steps: a lone
+  2 ms spike about 16 ms before the fricative, out of the near-closed lips' quiet.
+- **The measure now:** how far a 2 ms peak rises over the loudest 2 ms peak in the 10 ms before it,
+  from 20 ms before the fricative to 10 ms into it. Limits 4 dB after a vowel, 8 after a pause.
+
+  | | old click | synth (main) | TSP speakers over the limit |
+  |---|---|---|---|
+  | after a vowel | 5.2–10.8 | 0.0–1.2 | women /f/ 1.4 %, /v/ 2.0 %; men /f/ 9.4 %, /v/ 11.8 % |
+  | after a pause | 15.4–15.6 | 3.6–4.4 | 0 of 8 |
+
+- `the_click_measure_tells_a_click_from_a_vowel_tail` keeps the measure honest on made-up signals
+  (a tail −4.6 dB, a click +21.2).
+- **This edits a judge**, which this README forbids. It's in this fork only, with the user's say-so.
+
+## Fork: the posterior chink is its own port beside the folds (2026-12-08, kept in this fork against a WORSE verdict)
+
+Both voices' stressed vowels sat 7–9 dB under the speakers' at 1–4 kHz (dB re 0–8 kHz: F −18.5 / −25.0
+against −10.8 / −16.4, M −19.9 / −26.2 against −10.6 / −18.6), while 4–8 kHz was right or loud. It is
+missing harmonics, not noise: the synth's harmonic peak over valley is higher than the speakers' in every
+band. The tract with the glottis closed is not it (F2 and F3 sharp, 12–138 Hz wide). Ablations on held
+/ɑ ɛ i/: only removing experiment 3's chink lifts 1–4 kHz (+3 to +6 dB) while lowering 4–8 kHz (−2 to −4).
+
+- **Cause.** The chink was added to the vibrating folds' area, inside their 1.4 cm slit: a linked leak.
+  Cranen & Schroeter 1995 (J. Phonetics 23, 165): a linked leak steepens the spectral slope; a parallel
+  chink (a separate duct, as in the posterior commissure) leaves it as without a leak or slightly flatter.
+  Elie & Laprie 2016 (ICASSP) model the glottis the same way: self-oscillating folds and a parallel chink.
+- **The change.** `HumanAirway.chink_port`: a port between the same nodes, the folds' depth (0.3 cm), the
+  same entry and exit losses, no slit term. `ParametricGlottis.chink_apart` (the human voice only; creatures
+  keep a linked chink) leaves the chink out of the folds' area and gives it as `chink_area`; a glottal stop
+  shuts it too. Its area is experiment 3's law, unchanged. Closed-glottis analyses (calibration, the
+  goldens' transfer functions) see it shut; the UI's live analysis cuts it.
+- **Tried first, reverted:** an LF return phase (Ta = 0.06·(1 − sharpness)·T0) on an abrupt closure: her
+  1–4 kHz +1 dB, his −1 to −2, H1−H2 +2.4 to +3.7, speakers WORSE. And removing the chink (a measurement):
+  1–4 kHz +2 to +4 dB, the vowels 2 dB louder, twenty consonant level terms broken.
+
+| speakers, training (main 30f0e93 → this) | before | after | people |
+|---|---|---|---|
+| score | 0.520 | 0.540 (WORSE: M level /tʃ/ 0.18 → 0.83, /v/ 0.85 → 1.44) | 0.277 |
+| F vowel band 1–2k / 2–4k / 4–8k | −18.5 / −25.0 / −31.0 | −15.0 / −20.9 / −32.8 | −10.8 / −16.4 / −29.3 |
+| M vowel band 1–2k / 2–4k / 4–8k | −19.9 / −26.2 / −29.6 | −16.2 / −24.1 / −31.9 | −10.6 / −18.6 / −35.0 |
+| H1−H2 F / M | −1.4 / +0.5 | −2.4 / −0.4 | −2.9 / −4.0 |
+| voice group F / M (diagnostic) | 0.97 / 1.16 | 0.41 / 0.56 | |
+| spectrum group F / M (diagnostic) | 1.23 / 1.52 | 1.08 / 1.32 | |
+
+- **Why WORSE.** The vowels gain their 1–4 kHz and about 0.5–1 dB of level, so every consonant reads that
+  much quieter against them: the loud ones improve (/p b w f/), the quiet ones get worse (/tʃ ʃ n m j k t d
+  h/). His /v/ rises 2 dB on its own: less of his voicing through it leaks away. The quiet consonants are
+  old leads (10, 11, 28, 29), not this change's.
+- **Not run:** Whisper (not set up here), the singer (CSD isn't on this machine), the bench. No listener.
+- `folds_held_apart_meet_for_less_of_the_cycle` counted the folds closed at abduction + the chink; it now
+  reads the folds' own area when the chink is apart. Its expectation (Zhang 2016) is unchanged.
+
+## Fork: a voiced fricative's folds part 0.13 cm², as its source says, now the click test lets them (2026-12-08, kept in this fork)
+
+With the chink apart, his /v/ read 8 dB loud (level −11.3, men −19.4, cost 1.44). By band, dB re the
+stressed vowels, the male's /v/ against the men's: 0–0.5k −13.3 / −20.1, 0.5–1k −30.2 / −37.5, 1–2k
+−35.6 / −36.2, 2–4k −35.2 / −39.1, 4–8k −28.6 / −42.5 (251 tokens each). The loud part is the voicing.
+
+- **Cause.** `VOICED_FRICATIVE_OPENING` sat at 0.09 where its own comment's sources (Stevens 1971, Elie
+  & Laprie's regime B) give about 0.13, and where 0.12–0.14 matched the speakers' voicing: the old
+  `an_f_does_not_click` blocked it (lead 38). That test now reads the onset's rise and passes at 0.13.
+- **Ruled out:** the chink port's missing viscous term (a 0.4·k cm slit on it): no term moved by 0.05.
+- **Speakers, training** (against main 30f0e93's 0.520; the chink alone read 0.540): **0.524**, WORSE.
+  M level /v/ 1.44 → 0.79 (main 0.85), F duration /v/ 1.31 → 0.57. Broken against main: M duration /v/
+  0.10 → 0.80 (0.92 against the men's 0.74), M burst, loudest tenth 0 → 0.54 (0.37 with the chink
+  alone), M level /tʃ/ 0.18 → 0.83 (the chink's, unchanged here).
+- **Tried, not kept: the teeth source ×1.51 (+3.6 dB)**, to Birkholz 2014's 10.5 dB of obstacle over a
+  labiodental source (lead 28; ours 6.9). On top of 0.13 it read **0.472**: every male sibilant level
+  inside the men's spread (/tʃ/ −13.6 → in), F level /tʃ/ 5.08 → 2.79, /ʃ/ 4.71 → 2.64; broken F duration
+  /h/ 0.47 → 0.99 and M duration /v/. But tip stops hiss as they close: in
+  `a_stop_after_a_vowel_sounds_closed_about_when_its_span_starts` the median fall moves −1.0 → 4.3 ms
+  (male), 0.2 → 7.6 (female, limit 7); lips and dorsum don't move. Look at why a closing tip's passing
+  channel drives the teeth source (it fades in below 0.5·k² cm²) before raising it.
+- **Not run:** Whisper, the singer, the bench, a listener.
+
+## Fork: a groove channel, so only a sibilant's jet strikes the teeth, and the teeth source to Birkholz's level (2026-12-08, kept in this fork)
+
+The sibilants read quiet in both voices (male /s ʃ tʃ/ 3–4 dB under the men's, female 5–9). Raising the
+teeth source to Birkholz 2014's 10.5 dB over the constriction's (lead 28; ours was 6.9) fixed his, but
+made a /t d/ after a vowel hiss as it closed: `a_stop_after_a_vowel_sounds_closed_about_when_its_span_starts`
+read the female's tip 0.2 → 7.6 ms (limit 7).
+
+- **Cause.** A probe of her /bɪtə/: from 14 ms before the /t/ span to 4 after it the gap falls 0.25 →
+  0.009 cm² with 120–270 cm³/s still through it, Re 3,400–4,900 on the round hole's diameter, and the
+  teeth source is the loudest source there (gain up to 9.2·10⁻⁶ with its band spread). The level holds at
+  −30 to −32 dB where without the teeth source it falls to −35 to −44. A tip or blade closing is a flat
+  slit across the palate whose sheet of air strikes nothing; a sibilant's grooved channel aims a round
+  jet at the teeth (Shadle 1985). Each region's area is one power law of the midsagittal gap, so the
+  geometry can't tell the two apart: the planner has to.
+- **The change.** A source channel `groove` (0..1; 1 when nothing drives it, so live play is as before)
+  weights the teeth source. A tip or blade stop (alveolar, dental, postalveolar, retroflex,
+  alveolo-palatal) sets it to 0 from 40 ms before its span until a ramp before its release, so the
+  burst keeps the source. Not out of a coronal fricative (the /s/ of /st/ closes from its groove: with
+  the gesture /st/ read −7.0 ms against +1.4). An affricate's closure holds the obstacle source at its old
+  level (groove 3.0/4.53, a stopgap): `affricates.rs` pins its hiss from both sides, breathy enough to set
+  /tʃ/'s closing apart from /dʒ/'s (no flat blade: fine; flat blade at 0: male −1.3 against −1.8, limit
+  3 apart) and quiet enough that a Spanish-clusters PR's test reads its closure 50–80 ms (full gain: male
+  "ˈatʃa" 10 ms). Its breath should be its own source. The groove follows the gesture's
+  activation linearly: blended like the vibrato it stayed near 0 through the ramp-out and her /t/ lost
+  its burst (level /t/ 1.34 → 2.03). The teeth gain 3.0 → 4.53·10⁻⁶. Gesture records grow to 23
+  targets, 280 bytes, layout version 2.
+- **stop_spans** (median fall, ms): tip after a vowel male −1.0 → −2.4, female 0.2 → −0.3; /st/ +1.4 /
+  +1.7 → +0.5 / +1.0 (the teeth gain's); lips and dorsum unchanged.
+
+| speakers, training | main 30f0e93 | the chink | + opening 0.13 | + teeth, no groove | this |
+|---|---|---|---|---|---|
+| score | 0.520 | 0.540 | 0.524 | 0.472 (fails stop_spans) | **0.458** |
+| M level /tʃ/ | 0.18 | 0.83 | 0.83 | 0 | 0 |
+| M level /v/ | 0.85 | 1.44 | 0.79 | 0.81 | 0.86 |
+| F level /tʃ/, /ʃ/ | 5.08, 4.71 | 5.08, 4.71 | | 2.79, 2.64 | 2.36, 2.87 |
+| F level /t/, /d/ | 1.34, 0.99 | | | 0.94, 1.16 | 1.58, 1.43 |
+| M duration /v/ | 0.10 | 0.10 | 0.80 | 0.78 | 1.15 |
+
+- **Verdict against main: WORSE**, on M duration /v/ alone (0.96 against the men's 0.74: the 0.13
+  opening's, entry above). Held-out 0.510 → 0.500.
+- **Not run:** Whisper, the singer, the bench, a listener.

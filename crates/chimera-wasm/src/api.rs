@@ -128,7 +128,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
             m.airway.apply(&a, 0.0);
             let el = m.airway.net.linear_elements();
             let freqs: Vec<f64> = (0..360).map(|i| 60.0 * math::pow(8000.0 / 60.0, i as f64 / 359.0)).collect();
-            let h = transfer_function(&el, m.airway.pharynx.first_node(), &freqs, &[m.airway.glottis_port]);
+            let h = transfer_function(&el, m.airway.pharynx.first_node(), &freqs, &[m.airway.glottis_port, m.airway.chink_port]);
             let db: Vec<f64> = h.mag.iter().map(|x| 20.0 * math::log10(x + 1e-12)).collect();
             let formants: Vec<f64> = find_peaks(&freqs, &h.mag, 150.0).iter().map(|p| p.freq).take(5).collect();
             Ok(json!({ "freqs": freqs, "db": db, "formants": formants }))

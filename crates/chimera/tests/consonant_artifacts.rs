@@ -121,14 +121,35 @@ fn peaks_2ms(x: &[f32], t0: f64, t1: f64, re: f64) -> Vec<f64> {
     v
 }
 
+/// How far a 2 ms peak rises over the loudest 2 ms peak in the 10 ms before it (dB), at its most
+/// from 20 ms before `t0` to 10 ms into the sound. A click jumps out of what comes before it; a
+/// vowel's tail only falls into a fricative, and a voiced one's pulses repeat at about its level.
+fn onset_rise(x: &[f32], t0: f64) -> f64 {
+    let p = peaks_2ms(x, t0 - 0.03, t0 + 0.01, 1.0);
+    (5..p.len()).map(|k| p[k] - p[k - 5..k].iter().cloned().fold(f64::MIN, f64::max)).fold(f64::MIN, f64::max)
+}
+
+/// Limits on [`onset_rise`]: after a vowel, and out of a pause, where a fricative rises from
+/// silence. The TSP speakers' /f v/ (alignment.tsv.gz, every token after a vowel or a pause over
+/// 50 ms), measured the same way: after a vowel, women's 213 /f/ and 251 /v/ go over 4 dB in 1.4 %
+/// and 2.0 %, men's 192 and 237 in 9.4 % and 11.8 %; after a pause none of 8 goes over 8. The click
+/// below read 5.2-10.8 after a vowel and 15.4-15.6 after a pause; the synth reads at most 1.2 and 4.4.
+const RISE_AFTER_VOWEL: f64 = 4.0;
+const RISE_AFTER_PAUSE: f64 = 8.0;
+
 #[test]
 fn an_f_does_not_click() {
     // The lips nearly closed, then sprang open as the lower lip tucked under the incisors (two
     // steps in the labiodental geometry): a 2-4 ms [b]-like click about 16 ms before every /f/ and
-    // /v/, 15-20 dB above the fricative around it. Measured as the loudest 2 ms peak from 20 ms
-    // before the fricative to 10 ms into it, over the median 2 ms peak of its first 30 ms. Only
-    // where nothing else is in that window: between vowels, and the /f/ that opens a sentence (in
-    // "work faced" the /k/ release would count).
+    // /v/, 15-20 dB above the fricative around it. Measured as the rise of a 2 ms peak over the
+    // 10 ms before it, near the fricative's start. Only where nothing else is in that window:
+    // between vowels, and the /f/ that opens a sentence (in "work faced" the /k/ release would
+    // count).
+    //
+    // Until 2026-12-08 this compared the loudest 2 ms peak from 20 ms before the fricative with
+    // the median of its first 30 ms, with a 6 dB limit. After a vowel that window holds the vowel's
+    // last pulses, so it read a fricative quieter than its vowel as a click: the TSP speakers' /f v/
+    // between vowels read +16.7 to +20.1 dB (medians), 96-100 % over the limit (hill-climb lead 38).
     let mut g = EnglishG2P::new();
     g.load_dict("four\tF AO1 R\nhours\tAW1 ER0 Z\nof\tAH1 V\nsteady\tS T EH1 D IY0\nwork\tW ER1 K\nfaced\tF EY1 S T\nus\tAH1 S\n");
     let inputs: Vec<PhraseInput> = g
@@ -141,17 +162,53 @@ fn an_f_does_not_click() {
         for (what, plan) in [("ɑfɑ", plan_utterance(&tokenize_ipa("ˈɑfɑ"), &options(name, f0))), ("ɑvɑ", plan_utterance(&tokenize_ipa("ˈɑvɑ"), &options(name, f0))), ("four hours", plan_phrases(&inputs, &options(name, f0)))] {
             let (plan, out) = render(plan, body, f0);
             let first_only = what == "four hours";
+            let limit = if first_only { RISE_AFTER_PAUSE } else { RISE_AFTER_VOWEL };
             for s in plan.segments.iter().filter(|s| s.ipa == "f" || s.ipa == "v").take(if first_only { 1 } else { usize::MAX }) {
-                let onset = peaks_2ms(&out, s.t0 - 0.02, s.t0 + 0.01, 1.0).into_iter().fold(f64::MIN, f64::max);
-                let mut body_db = peaks_2ms(&out, s.t0, s.t0 + 0.03, 1.0);
-                body_db.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                let excess = onset - body_db[body_db.len() / 2];
-                println!("{what} ({name}): /{}/ at {:.2} s: onset peak {excess:+.1} dB over the fricative", s.ipa, s.t0);
-                if excess > 6.0 {
-                    loud.push(format!("{what} ({name}) /{}/ {excess:+.1} dB", s.ipa));
+                let rise = onset_rise(&out, s.t0);
+                println!("{what} ({name}): /{}/ at {:.2} s: a 2 ms peak rises {rise:+.1} dB over the 10 ms before it (limit {limit})", s.ipa, s.t0);
+                if rise > limit {
+                    loud.push(format!("{what} ({name}) /{}/ {rise:+.1} dB", s.ipa));
                 }
             }
         }
     }
     assert!(loud.is_empty(), "f/v onsets that click: {loud:?}");
+}
+
+/// [`onset_rise`] on made-up signals: a vowel's decaying pulses into noise pass; the same with the
+/// old click (the lips near-closed for 10 ms, then a 3 ms burst at the vowel's level 16 ms before
+/// the fricative) is caught.
+#[test]
+fn the_click_measure_tells_a_click_from_a_vowel_tail() {
+    let t0 = 0.2;
+    let signal = |click: bool| {
+        let mut rng = 1u32;
+        let mut noise = move || {
+            rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (rng >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let n = idx(t0 + 0.1);
+        let period = (FS / 112.0) as usize;
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / FS;
+                // the vowel's pulses fade over its last 30 ms into the fricative's noise
+                let fade = if t < t0 - 0.03 { 1.0 } else if t < t0 { (t0 - t) / 0.03 } else { 0.0 };
+                let mut lips = 1.0;
+                if click && t >= t0 - 0.026 && t < t0 - 0.016 {
+                    lips = 0.05; // nearly closed
+                }
+                let pulse = (-((i % period) as f64) / (0.002 * FS)).exp() as f32;
+                let mut v = (fade * lips) as f32 * pulse + 0.03 * noise();
+                if click && t >= t0 - 0.016 && t < t0 - 0.013 {
+                    v += 0.8 * noise().signum();
+                }
+                v
+            })
+            .collect::<Vec<f32>>()
+    };
+    let (tail, clicked) = (onset_rise(&signal(false), t0), onset_rise(&signal(true), t0));
+    println!("a vowel's tail rises {tail:+.1} dB, the click {clicked:+.1} dB");
+    assert!(tail < RISE_AFTER_VOWEL, "a vowel's tail reads {tail:+.1} dB");
+    assert!(clicked > RISE_AFTER_VOWEL + 3.0, "the click reads {clicked:+.1} dB");
 }
