@@ -8,7 +8,8 @@
 //! and the spelling is split to match for display ("twin-kle"). Hangul words go to
 //! [`super::korean`], one syllable per block, Cyrillic words to [`super::russian`], kana to
 //! [`super::japanese`], one mora per note. Latin script is English unless the player chooses
-//! Turkish or Spanish ([`Lang`], [`super::turkish`], [`super::spanish`]): the script can't tell
+//! Turkish, Spanish, Finnish, Brazilian Portuguese or Polish ([`Lang`], [`super::turkish`],
+//! [`super::spanish`], [`super::finnish`], [`super::portuguese`], [`super::polish`]): the script can't tell
 //! them apart. Typed hyphens force syllable breaks; a lone "-" (or "~") holds the previous vowel
 //! onto the next note (melisma), as in vocaloid editors.
 
@@ -20,6 +21,7 @@ use super::korean::Korean;
 use super::mandarin::{Mandarin, MandarinLexicon, Pinyin};
 use super::russian::Russian;
 use super::finnish::Finnish;
+use super::polish::Polish;
 use super::turkish::Turkish;
 use super::planner::is_vowel;
 use super::portuguese::Portuguese;
@@ -518,11 +520,13 @@ pub enum Lang {
     Es,
     Fi,
     Pt,
+    Pl,
 }
 
 /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
 /// pinyin (only words with tones; before the Latin-script language, which shares its alphabet),
-/// English (`g2p`), Turkish, Spanish or Finnish, Korean, Russian, Japanese kana, and Mandarin with
+/// English (`g2p`), Turkish, Spanish, Finnish, Brazilian Portuguese or Polish (no pinyin
+/// with Polish, whose ó is a tone mark), Korean, Russian, Japanese kana, and Mandarin with
 /// its lexicon (empty: Han characters are skipped). The one list the app, the wasm engine and the
 /// CLI all read lyrics through, so a new front end can't be missing from one of them.
 pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
@@ -542,5 +546,8 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
             out
         }
         Lang::Pt => read_lyrics(text, &[&Pinyin, &Portuguese, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
+        // no pinyin: ó is both a Polish letter and a tone mark, and pinyin's scan stops at ł or ź,
+        // so it took "pó" from "pół" and "późno"
+        Lang::Pl => read_lyrics(text, &[&Polish, &Korean, &Russian, &Japanese, &Hindi, &Mandarin(zh)]),
     }
 }

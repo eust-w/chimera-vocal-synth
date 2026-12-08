@@ -206,9 +206,9 @@ export interface Plan {
 }
 
 /** The language Latin-script words are read in: their script can't tell English, Turkish, Spanish,
- *  Finnish and Brazilian Portuguese apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
+ *  Finnish, Brazilian Portuguese and Polish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
  *  their own front ends. */
-export type Lang = "en" | "tr" | "es" | "fi" | "pt";
+export type Lang = "en" | "tr" | "es" | "fi" | "pt" | "pl";
 
 export interface Phrase {
   segments: Segment[];

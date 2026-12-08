@@ -26,10 +26,10 @@ export const SONG_LANG: Readonly<Record<string, SongLang>> = {
   "送别": "zh",
 };
 
-/** the languages EN/TR/ES/FI/PT chooses between (a Lang added to the engine must be added here too) */
-const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, pt: true };
+/** the languages EN/TR/ES/FI/PT/PL chooses between (a Lang added to the engine must be added here too) */
+const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, pt: true, pl: true };
 
-/** whether a song's language is one EN/TR/ES/FI/PT chooses (picking the song sets it) */
+/** whether a song's language is one EN/TR/ES/FI/PT/PL chooses (picking the song sets it) */
 export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
 
 export interface Tune {
@@ -134,6 +134,7 @@ const LANG_NAMES: Record<SongLang, string> = {
   es: "Spanish",
   fi: "Finnish",
   pt: "Portuguese",
+  pl: "Polish",
   zh: "Mandarin",
   ja: "Japanese",
   ko: "Korean",

@@ -16,6 +16,7 @@ pub mod japanese;
 pub mod korean;
 pub mod mandarin;
 pub mod planner;
+pub mod polish;
 pub mod portuguese;
 pub mod russian;
 pub mod sing;
@@ -32,6 +33,7 @@ pub fn phrases_in(text: &str, g2p: &english::EnglishG2P, lang: syllables::Lang) 
     match lang {
         syllables::Lang::Tr => turkish::to_phrases(text),
         syllables::Lang::Pt => portuguese::to_phrases(text),
+        syllables::Lang::Pl => polish::to_phrases(text),
         syllables::Lang::Fi => finnish::to_phrases(text),
         // Spanish with its neutral preset (the dialect is the browser's `g2pPhrases`)
         syllables::Lang::Es => spanish::SpanishG2P::new().to_phrases(text),

@@ -163,7 +163,7 @@ export class MandarinLexicon {
 
 /**
  * Lyrics → sung syllables through the built-in front ends: pinyin, the Latin-script language
- * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish or Spanish), Korean, Russian,
+ * (`lang`: English through the page's dictionary, see EnglishG2P, Turkish, Spanish, Finnish, Portuguese or Polish), Korean, Russian,
  * and Mandarin once its lexicon is loaded.
  */
 export function lyricsToSyllables(text: string, lang: Lang = "en", dialect?: DialectPreset): Syllable[] {
@@ -193,6 +193,14 @@ export function turkishPhrases(text: string): Phrase[] {
  */
 export function finnishPhrases(text: string): Phrase[] {
   return call("fiPhrases", { text });
+}
+
+/**
+ * Polish text → phrases of segments, by its spelling rules like Turkish
+ * (crates/chimera/src/phonetics/polish.rs).
+ */
+export function polishPhrases(text: string): Phrase[] {
+  return call("plPhrases", { text });
 }
 
 // ------------------------------------------------------------------ planning

@@ -15,7 +15,7 @@ use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
 use chimera::phonetics::spanish::SpanishG2P;
 use chimera::phonetics::syllables::{Lang, lyrics_in};
-use chimera::phonetics::{Segment, Syllable, finnish, ipa, phrases_in, portuguese, songs, turkish, vowel_data};
+use chimera::phonetics::{Segment, Syllable, finnish, ipa, phrases_in, polish, portuguese, songs, turkish, vowel_data};
 use chimera::voice::human_airway::HumanAirway;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -154,6 +154,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 }
                 Lang::Fi => finnish::to_phrases(&text),
                 Lang::Pt => portuguese::to_phrases(&text),
+                Lang::Pl => polish::to_phrases(&text),
             };
             to_json(&phrases)
         }
@@ -171,13 +172,14 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 }
                 Lang::Fi => to_json(&finnish::word(&word)),
                 Lang::Pt => to_json(&portuguese::word(&word)),
+                Lang::Pl => to_json(&polish::word(&word)),
             }
         }
         "zhLoad" => {
             st.mandarin.load(&arg::<String>(req, "text")?);
             Ok(json!(true))
         }
-        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish or Brazilian Portuguese (`lang`, the
+        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish, Brazilian Portuguese or Polish (`lang`, the
         // language of Latin-script words; unset: English), Korean, Russian, and Mandarin once its
         // lexicon is loaded
         "lyricsToSyllables" => {
@@ -194,6 +196,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
         // Turkish and Finnish need no dictionary: their spelling rules are the G2P
         "trPhrases" => to_json(&turkish::to_phrases(&arg::<String>(req, "text")?)),
         "fiPhrases" => to_json(&finnish::to_phrases(&arg::<String>(req, "text")?)),
+        "plPhrases" => to_json(&polish::to_phrases(&arg::<String>(req, "text")?)),
         // the language chooses the G2P: English with its dictionary, Turkish or Brazilian
         // Portuguese with their spelling rules (one call for every language)
         "phrases" => to_json(&phrases_in(

@@ -29,8 +29,8 @@ for tests and the `chimera` CLI.
 
 - **Play**: drag the tongue, lips and jaw in a live cutaway of the head; vowel pad, encoders,
   computer keyboard and Web MIDI.
-- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish, Finnish or
-  Brazilian Portuguese text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
+- **Speak**: English text (CMUdict with a letter-to-sound fallback), Turkish, Spanish, Finnish,
+  Brazilian Portuguese or Polish text, or IPA, turned into gestures and prosody, with the gestural score and a consonant chart on
   screen. Latin-script language is chosen with one shared setting for Speak and Sing; Spanish has
   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
@@ -38,8 +38,8 @@ for tests and the `chimera` CLI.
   fitted to a phrase of it (Tempo and Key on the Voice screen, and Breath: off, or an audible breath
   of 0.3–0.6 s between the lines, with Level for how loud it is); **Record video** sings it again
   into a 9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
-  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish or
-  Brazilian Portuguese (chosen with EN/TR/ES/FI/PT: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
+  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish,
+  Brazilian Portuguese or Polish (chosen with EN/TR/ES/FI/PT/PL: Latin script can't tell them apart), Mandarin (Han characters), Korean (Hangul: one
   block per note, with Korean sound rules), Japanese (kana, one mora per note) or Russian; each
   language is a front end ([docs/language-front-ends.md](docs/language-front-ends.md)). The Tune
   menu lists the moods, which take any words, then the demo songs under their language. Spanish
@@ -125,6 +125,7 @@ bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part →
 - [docs/finnish.md](docs/finnish.md): how Finnish text is read: vowel calibration, diphthongs, quantity, clusters.
 - [docs/portuguese.md](docs/portuguese.md): how Brazilian Portuguese text is read: the three r's,
   the nasal diphthongs, the closed vowels, the stress.
+- [docs/polish.md](docs/polish.md): how Polish text is read: softening i, ę and ą, voicing, stress.
 - [docs/hill-climb/](docs/hill-climb/): the rules and log for tuning the voice one measured
   step at a time.
 - [docs/rig.md](docs/rig.md): the body rig the 3D head can be worn on.
