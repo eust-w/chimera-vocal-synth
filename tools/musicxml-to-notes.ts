@@ -35,9 +35,9 @@ const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11
 /** the most measures a form may play once written out: a few hours of song, and a stop for a
  *  repeat count like 2000000000 that would otherwise grow the play order until memory runs out */
 const MAX_PLAYED = 10_000;
-/** a `<words>` direction that is a jump: D.C., D.S., Da Capo, Dal Segno, To Coda, al Coda, al
+/** a `<words>` direction that is a jump: D.C., D.C, DC, D.S., Da Capo, Dal Segno, To Coda, al Coda, al
  *  Fine, or Fine or Coda on its own (a "(2nd time)" after it allowed) */
-const JUMP_WORDS = /\bD\.\s*[CS]\.|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
+const JUMP_WORDS = /\bD\.\s*[CS]\b|\bD[CS]\b|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -63,7 +63,7 @@ function printable(s: string): string {
 /** text from the score, unescaped and printable; a no-break space is a space */
 function unescape(s: string): string {
   return printable(s)
-    .replace(/&#(?:160|x[aA]0);|&nbsp;/g, " ")
+    .replace(/&#(?:0*160|x0*[aA]0);|&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -118,7 +118,8 @@ const spell = new Map(
 const [path, partId] = args;
 if (!path) fail("usage: bun tools/musicxml-to-notes.ts <score.mxl|score.musicxml> [part-id] [--bpm N] [--out part.json] [--spell ba=bah,...]");
 
-const xml = await readScore(path);
+// comments never sound: a commented-out direction or sign is not a jump
+const xml = (await readScore(path)).replace(/<!--[\s\S]*?-->/g, "");
 const parts = [...xml.matchAll(/<score-part(\s[^>]*)?>([\s\S]*?)<\/score-part>/g)].map((m) => ({ id: attrsOf(m[1] ?? "").id, name: unescape(tag(m[2], "part-name") ?? "") }));
 
 if (!partId) {

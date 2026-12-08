@@ -5,11 +5,12 @@
  */
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const TOOL = fileURLToPath(new URL("../tools/musicxml-to-notes.ts", import.meta.url));
+const CONTROL_MXL = fileURLToPath(new URL("./fixtures/control-container.mxl", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "musicxml-"));
 
 /** a one-part score in 4/4, one beat per division, at 100 bpm */
@@ -27,7 +28,8 @@ function note(step: string, beats: number, lyrics: [string, string][] = [], extr
 function run(xml: string, ...args: string[]): { code: number; out: string; err: string } {
   const path = join(dir, `${Math.random().toString(36).slice(2)}.musicxml`);
   writeFileSync(path, xml);
-  const p = Bun.spawnSync(["bun", TOOL, path, "P1", ...args]);
+  // a tool that hangs fails here in seconds, not at the test runner's timeout
+  const p = Bun.spawnSync(["bun", TOOL, path, "P1", ...args], { timeout: 20_000 });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
@@ -113,6 +115,10 @@ describe("musicxml-to-notes", () => {
       [words("Fine"), '"Fine"'],
       [words("Fine (2nd time)"), '"Fine (2nd time)"'],
       [words("To&#160;Coda"), '"To Coda"'],
+      [words("To&#0160;Coda"), '"To Coda"'],
+      [words("DC"), '"DC"'],
+      [words("D.C"), '"D.C"'],
+      [words("D.S"), '"D.S"'],
       [words("CODA"), '"CODA"'],
       [sign("segno"), "a segno sign"],
       [sign("coda"), "a coda sign"],
@@ -122,6 +128,11 @@ describe("musicxml-to-notes", () => {
       expect(r.out).toBe("");
       expect(r.err).toContain(`measure 2: ${said}: D.C., D.S., To Coda and Fine jumps are not supported`);
     }
+    // a direction or sign inside an XML comment is not in the score
+    const commented = `<!-- ${words("D.C.")}${sign("segno")}<sound dacapo="yes"/> -->`;
+    const c = run(score([`${commented}${note("C", 4, [["single", "one"]])}`]));
+    expect(c.code).toBe(0);
+    expect(JSON.parse(c.out).lyrics).toBe("one");
     // words that only look like a mark are sung
     const ok = run(score([`${words("fine and slow")}${words("dolce")}${note("C", 4, [["single", "one"]])}`]));
     expect(ok.code).toBe(0);
@@ -156,12 +167,9 @@ describe("musicxml-to-notes", () => {
   });
 
   test("an .mxl whose container names a score with control characters doesn't print them", () => {
-    const mxl = mkdtempSync(join(tmpdir(), "mxl-"));
-    mkdirSync(join(mxl, "META-INF"));
-    writeFileSync(join(mxl, "META-INF", "container.xml"), '<container><rootfiles><rootfile full-path="\x1b]0;owned\x07score.xml"/></rootfiles></container>');
-    const zipped = Bun.spawnSync(["zip", "-q", "-r", "score.mxl", "META-INF"], { cwd: mxl });
-    expect(zipped.exitCode).toBe(0);
-    const r = Bun.spawnSync(["bun", TOOL, join(mxl, "score.mxl"), "P1"]);
+    // tests/fixtures/control-container.mxl: a container.xml whose rootfile path holds ESC and BEL,
+    // and no such file in the archive
+    const r = Bun.spawnSync(["bun", TOOL, CONTROL_MXL, "P1"], { timeout: 20_000 });
     expect(r.exitCode).toBe(1);
     expect(r.stderr.toString()).toContain("failed");
     expect(r.stderr.toString()).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f]/);
