@@ -62,6 +62,9 @@ pub struct HumanAirway {
     pub glottis_port: usize,
     /// the posterior gap between the arytenoids, in parallel with the folds (`glottis_port`)
     pub chink_port: usize,
+    /// the score's groove (0..1): how much a jet near the teeth comes from a grooved channel and
+    /// strikes them. 1 when nothing drives it
+    pub groove: f64,
     pub velum_port: usize,
     pub rad_lips: usize,
     pub rad_nose: usize,
@@ -187,6 +190,7 @@ impl HumanAirway {
             lung_port_coef,
             glottis_port,
             chink_port,
+            groove: 1.0,
             velum_port,
             rad_lips,
             rad_nose,
@@ -200,7 +204,7 @@ impl HumanAirway {
             ph_len: 8.8,
             or_len: 8.3,
             dx_stable: (C_SOUND / fs) / 0.97,
-            noise_gain: NoiseGains { glottis: 3.2e-6, constriction: 1.364e-6, teeth: 3.0e-6 },
+            noise_gain: NoiseGains { glottis: 3.2e-6, constriction: 1.364e-6, teeth: 4.53e-6 },
             max_area_rate: 45.0,
             area_rate_gain: 40.0,
             seal_rate: 5.0,
@@ -387,7 +391,9 @@ impl HumanAirway {
                 // sits 0.7-0.9 cm behind them, /s/'s 1.8-1.9 (hill-climb log, experiment 30)
                 let w_dist = smooth(1.0, 1.5, behind) * (1.0 - smooth(2.6, 4.0, behind));
                 let w_jet = 1.0 - smooth(0.2 * k2, 0.5 * k2, min_a);
-                let wt = w_dist * w_jet;
+                // a sibilant's grooved channel aims a round jet at the teeth (Shadle 1985); a tip or
+                // blade closing is a flat slit across the palate, a sheet of air that strikes nothing
+                let wt = w_dist * w_jet * self.groove;
                 if wt > 1e-3 {
                     let teeth_i = n_ph_i + js_min((n_or - 2) as f64, js_max(0.0, js_round((f.teeth_s - self.ph_len) / dx_or))) as isize;
                     let tb = to_branch(teeth_i);

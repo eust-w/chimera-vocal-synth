@@ -2931,3 +2931,42 @@ stressed vowels, the male's /v/ against the men's: 0–0.5k −13.3 / −20.1, 0
   (male), 0.2 → 7.6 (female, limit 7); lips and dorsum don't move. Look at why a closing tip's passing
   channel drives the teeth source (it fades in below 0.5·k² cm²) before raising it.
 - **Not run:** Whisper, the singer, the bench, a listener.
+
+## Fork: a groove channel, so only a sibilant's jet strikes the teeth, and the teeth source to Birkholz's level (2026-12-08, kept in this fork)
+
+The sibilants read quiet in both voices (male /s ʃ tʃ/ 3–4 dB under the men's, female 5–9). Raising the
+teeth source to Birkholz 2014's 10.5 dB over the constriction's (lead 28; ours was 6.9) fixed his, but
+made a /t d/ after a vowel hiss as it closed: `a_stop_after_a_vowel_sounds_closed_about_when_its_span_starts`
+read the female's tip 0.2 → 7.6 ms (limit 7).
+
+- **Cause.** A probe of her /bɪtə/: from 14 ms before the /t/ span to 4 after it the gap falls 0.25 →
+  0.009 cm² with 120–270 cm³/s still through it, Re 3,400–4,900 on the round hole's diameter, and the
+  teeth source is the loudest source there (gain up to 9.2·10⁻⁶ with its band spread). The level holds at
+  −30 to −32 dB where without the teeth source it falls to −35 to −44. A tip or blade closing is a flat
+  slit across the palate whose sheet of air strikes nothing; a sibilant's grooved channel aims a round
+  jet at the teeth (Shadle 1985). Each region's area is one power law of the midsagittal gap, so the
+  geometry can't tell the two apart: the planner has to.
+- **The change.** A source channel `groove` (0..1; 1 when nothing drives it, so live play is as before)
+  weights the teeth source. A tip or blade stop (alveolar, dental, postalveolar, retroflex,
+  alveolo-palatal) sets it to 0 from 40 ms before its span until a ramp before its release, so the
+  burst keeps the source. Not out of a coronal fricative (the /s/ of /st/ closes from its groove: with
+  the gesture /st/ read −7.0 ms against +1.4), and not on an affricate's closure (its hiss is what sets
+  /tʃ/'s breathy closing apart from /dʒ/'s voiced one, `affricates.rs`). The groove follows the gesture's
+  activation linearly: blended like the vibrato it stayed near 0 through the ramp-out and her /t/ lost
+  its burst (level /t/ 1.34 → 2.03). The teeth gain 3.0 → 4.53·10⁻⁶. Gesture records grow to 23
+  targets, 280 bytes, layout version 2.
+- **stop_spans** (median fall, ms): tip after a vowel male −1.0 → −2.4, female 0.2 → −0.3; /st/ +1.4 /
+  +1.7 → +0.5 / +1.0 (the teeth gain's); lips and dorsum unchanged.
+
+| speakers, training | main 30f0e93 | the chink | + opening 0.13 | + teeth, no groove | this |
+|---|---|---|---|---|---|
+| score | 0.520 | 0.540 | 0.524 | 0.472 (fails stop_spans) | **0.466** |
+| M level /tʃ/ | 0.18 | 0.83 | 0.83 | 0 | 0 |
+| M level /v/ | 0.85 | 1.44 | 0.79 | 0.81 | 0.86 |
+| F level /tʃ/, /ʃ/ | 5.08, 4.71 | 5.08, 4.71 | | 2.79, 2.64 | 2.36, 2.87 |
+| F level /t/, /d/ | 1.34, 0.99 | | | 0.94, 1.16 | 1.58, 1.43 |
+| M duration /v/ | 0.10 | 0.10 | 0.80 | 0.78 | 1.15 |
+
+- **Verdict against main: WORSE**, on M duration /v/ alone (0.96 against the men's 0.74: the 0.13
+  opening's, entry above). Held-out 0.510 → 0.501.
+- **Not run:** Whisper, the singer, the bench, a listener.

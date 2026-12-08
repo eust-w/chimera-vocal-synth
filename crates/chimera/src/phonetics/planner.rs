@@ -48,6 +48,12 @@ const BREATH_SUNG_AT: f64 = 0.06;
 /// `an_f_does_not_click` read the vowel's last pulses as a click (hill-climb log, experiments 23 and
 /// 32, lead 38); at 0.13 his /v/'s voicing falls toward the speakers' (fork entry, 2026-12-08).
 const VOICED_FRICATIVE_OPENING: f64 = 0.13;
+/// Places whose stop closes with the tip or blade across the palate (the flat-blade gesture).
+const FLAT_CLOSURE_PLACES: [&str; 5] = ["alveolar", "dental", "postalveolar", "retroflex", "alveolo-palatal"];
+/// The flat blade starts this long before a stop's span (s), as the tongue's approach does.
+const FLAT_LEAD: f64 = 0.04;
+/// Its ramps (s): the groove is back a ramp's length before the release.
+const FLAT_RAMP: f64 = 0.015;
 /// /ð/ after a nasal keeps a small opening: the speakers' has no dip there, nasal level throughout, and
 /// this reads about their level (hill-climb log, experiment 24).
 const DH_OPENING: f64 = 0.035;
@@ -586,6 +592,20 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             }
             Manner::Fricative | Manner::Approximant | Manner::Lateral => add_oral(&def.targets, t0, t1, 1.3, def.ipa),
             Manner::Glottal | Manner::Vowel => {}
+        }
+        // a tip or blade closing is a flat slit across the palate, not a sibilant's groove: its sheet
+        // of air drives no obstacle source at the teeth. With one, a /t d/ after a vowel hissed 5-8 ms
+        // past its span's start (stop_spans). Back to the groove before the release, so the burst
+        // keeps it. Not an affricate's closure: its breath, hiss included, is what sets /tʃ/ apart
+        // from /dʒ/'s voiced closing (affricates.rs)
+        if def.manner == Manner::Stop && FLAT_CLOSURE_PLACES.contains(&def.place) {
+            let release = t1;
+            // out of a sibilant (the /s/ of /st/) the tongue closes from its groove: no flat slit
+            let from_groove = prev_seg.and_then(|p| p.def.as_ref()).is_some_and(|d| d.manner == Manner::Fricative && FLAT_CLOSURE_PLACES.contains(&d.place));
+            let start = t0 - FLAT_LEAD;
+            if !from_groove && release - 2.0 * FLAT_RAMP > start {
+                gestures.push(Gesture::new(start, release - 2.0 * FLAT_RAMP, FLAT_RAMP, FLAT_RAMP, 1.0, one(ControlKey::GROOVE, 0.0)).label("flat blade"));
+            }
         }
         // nasality: the velum lowers in anticipation (into the preceding vowel, as in English). The
         // port opens about 37 ms before the span and seals about 29 ms after it, as its lag isn't
