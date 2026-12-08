@@ -45,7 +45,8 @@ for tests and the `chimera` CLI.
 - **Bestiary**: songbird (two-voice syrinx), seal, alligator and elephant.
 - **Duet** (`?show=<id>`): two 3D heads replay a pre-rendered song.
 
-Male, female and child bodies blend continuously. Everything on screen animates from live
+Male, female and child bodies blend continuously, and the Voice menu beside them picks a preset
+voice: a body and its tone set together (`src/ui/voices.ts`). Everything on screen animates from live
 engine state: pressure in the airway, airflow, the vocal folds, spectra and formants.
 
 ## Run it
