@@ -2848,3 +2848,25 @@ the nonsense words were can't tell to a listener who speaks English only.
 Still open: lead 10's front-teeth area (4–6 cm² at the teeth for a held /s/, where a 1–3 mm incisor gap
 gives well under 1 cm²) and lead 11's 15–25 dB too much above 10 kHz in every fricative. Before /u/ the
 recognizer still hears /s/ as /ʃ/ in [usu].
+
+## Fork: the f/v click test reads the onset's rise, not its ratio to the fricative (lead 38, 2026-12-08)
+
+`an_f_does_not_click` compared the loudest 2 ms peak from 20 ms before /f v/ with the median 2 ms
+peak of their first 30 ms (limit 6 dB). After a vowel that window holds the vowel's last pulses. On
+the TSP speakers' /f v/ between vowels, measured the same way: women /f/ +16.8, /v/ +16.7 dB, men /f/
++20.1, /v/ +19.0 (medians of 106, 67, 95, 64 tokens), 96–100 % over the limit. The male synth's /ɑvɑ/
+read +6.0 and set the test.
+
+- **The click it was written for**, recreated by undoing experiment 19's two geometry steps: a lone
+  2 ms spike about 16 ms before the fricative, out of the near-closed lips' quiet.
+- **The measure now:** how far a 2 ms peak rises over the loudest 2 ms peak in the 10 ms before it,
+  from 20 ms before the fricative to 10 ms into it. Limits 4 dB after a vowel, 8 after a pause.
+
+  | | old click | synth (main) | TSP speakers over the limit |
+  |---|---|---|---|
+  | after a vowel | 5.2–10.8 | 0.0–1.2 | women /f/ 1.4 %, /v/ 2.0 %; men /f/ 9.4 %, /v/ 11.8 % |
+  | after a pause | 15.4–15.6 | 3.6–4.4 | 0 of 8 |
+
+- `the_click_measure_tells_a_click_from_a_vowel_tail` keeps the measure honest on made-up signals
+  (a tail −4.6 dB, a click +21.2).
+- **This edits a judge**, which this README forbids. It's in this fork only, with the user's say-so.
