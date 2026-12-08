@@ -344,6 +344,8 @@ pub enum Lang {
     En,
     Tr,
     Fi,
+    /// Mandarin, for speech (Han characters and toned pinyin); its Latin-script words are English
+    Zh,
 }
 
 /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
@@ -353,7 +355,7 @@ pub enum Lang {
 /// all read lyrics through, so a new front end can't be missing from one of them.
 pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
     match lang {
-        Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        Lang::En | Lang::Zh => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Mandarin(zh)]),
         Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
         Lang::Fi => {
             let nfc = super::finnish::normalize_nfc(text);
