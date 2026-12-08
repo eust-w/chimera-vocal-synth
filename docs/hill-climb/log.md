@@ -2848,3 +2848,46 @@ the nonsense words were can't tell to a listener who speaks English only.
 Still open: lead 10's front-teeth area (4–6 cm² at the teeth for a held /s/, where a 1–3 mm incisor gap
 gives well under 1 cm²) and lead 11's 15–25 dB too much above 10 kHz in every fricative. Before /u/ the
 recognizer still hears /s/ as /ʃ/ in [usu].
+
+## Between batches: Mandarin x (ɕ) tongue tip 5.5 mm forward (2026-12-08, kept; pending native listening in Mandarin, Japanese and Korean)
+
+Mandarin x, and j and q, which release into it, hissed like sh: a male x's centroid was 3.5 kHz, sh's
+3.1, where Beijing speakers have x near s (Svantesson 1986, as averaged in Chang et al. 2013, "A Tale of
+Five Fricatives": s 6.0, ɕ 5.4, ʂ 3.6 kHz). Heard as a thick tongue in Chinese.
+
+- **Cause.** `ALVPAL_FRIC`'s tip target `TtX 5.85` put the narrowest section near sh's, so the cavity in
+  front of it was nearly as long.
+- **The change.** `TtX 5.85 → 6.4`; the six ɕ/ʑ entries recalibrated (`chimera calibrate consonants`).
+  `ALVPAL_STOP` is unchanged. Japanese し ち じ ぢ and Korean 시 ㅈ ㅊ ㅉ use ɕ and move
+  with it.
+- **Judges.** None scores it: the speakers' judge has no ɕ, and the singer's and Whisper's sets render
+  none. The check is `crates/chimera/tests/mandarin_sibilants.rs`, which fails on the old target.
+
+| centroid, male / female (kHz) | before | after |
+|---|---|---|
+| s (sa1) | 6.33 / 6.66 | 6.33 / 6.66 |
+| s (si1) | 5.94 / 6.43 | 5.94 / 6.43 |
+| **x** (xia1) | 3.52 / – | 5.06 / 5.29 |
+| **x** (xi1) | – | 4.78 / 5.18 |
+| sh (sha1) | 3.08 / 2.86 | 3.08 / 2.86 |
+| sh (shi1) | 3.04 / 2.81 | 3.04 / 2.81 |
+| q (qi1, release) | 3.56 / – | 5.22 / 5.79 |
+| j (ji1, release) | 3.60 / – | 5.20 / 5.62 |
+| ch (chi1, release) | 3.33 / 3.70 | 3.33 / 3.70 |
+| z (zi1, release; for comparison) | 6.92 / 7.37 | 6.92 / 7.37 |
+| c (ci1, release; for comparison) | 7.00 / 7.41 | 7.00 / 7.41 |
+
+Each syllable is the one the test renders (`crates/chimera/tests/mandarin_sibilants.rs`); "before" is
+measured on the earlier code where it was recorded, "–" where it was not.
+
+How the numbers compare with the speakers': Svantesson measured 26.5 ms spectra with critical-band
+weighting; the test uses 40 ms linear bins from 1 to 11 kHz. So the values show the order (s above x
+above sh) and roughly where x sits, not a match to 5.4 kHz.
+
+**Pending native listening.** Japanese し じ ち ぢ and Korean 시 ㅈ ㅊ ㅉ reach the same targets and move with
+Mandarin x (male し and 시 onsets 3.7 → 4.8 kHz; じ release 3.9 → 5.2, as measured in review). English, Russian, Turkish and
+Finnish have no ɕ and are unchanged. No judge covers ɕ, so this is kept until a native listener in each
+of Mandarin, Japanese and Korean confirms it; revert `TtX` to 5.85 if one does not.
+
+Not checked: a native listener, a Mandarin recognizer. sh stays below the 3.6 kHz average; Beijing
+retroflexes run low, and Russian ш ж share it.
