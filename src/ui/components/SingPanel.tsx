@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 import { useStore } from "../store.ts";
-import { useSing, playTune, stopSinging, soundingSyllable, sungNow, TUNES, ensureDictionary } from "../singing.ts";
+import { useSing, playTune, stopSinging, soundingSyllable, sungNow, ensureDictionary } from "../singing.ts";
+import { TUNE_MENU } from "../../song/tunes.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { canRecord, Clip } from "../../song/record.ts";
 import { mouthWords } from "../mouthWords.ts";
@@ -236,7 +237,7 @@ function SingActions() {
         label="Tune"
         icon="note"
         value={tune}
-        options={TUNES.map((t) => ({ value: t.id, label: t.name }))}
+        options={TUNE_MENU.map(({ tune: t, group }) => ({ value: t.id, label: t.name, group }))}
         onChange={(id) => {
           setTune(id);
           if ((playing || pending) && !recording) sing(id);

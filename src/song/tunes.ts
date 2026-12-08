@@ -4,9 +4,33 @@
  * Notes are [midi, beats], at the female voice's pitch; `octave` shifts the other bodies, as the
  * demo songs do. Phrases end on a long note: the breath before the next line comes out of it.
  * After the moods come the engine's other demo songs (contributed ones among them), by name and
- * with their own words.
+ * with their own words; the menu lists them under their language (TUNE_MENU).
  */
-import { DEMO_SONGS } from "../wasm/engine.ts";
+import { DEMO_SONGS, type Lang } from "../wasm/engine.ts";
+
+/**
+ * The language a demo song is in: one of the Latin-script languages EN/TR/FI chooses between, or a
+ * script with a front end of its own.
+ */
+export type SongLang = Lang | "zh" | "ja" | "ko" | "ru";
+
+/**
+ * Each demo song's language, declared: its letters can't say (Latin script can't tell English,
+ * Turkish and Finnish apart, and a Finnish line needn't have an ä). A song added to the engine's
+ * catalog gets a line here; a test fails until it has one.
+ */
+export const SONG_LANG: Readonly<Record<string, SongLang>> = {
+  "Daisy Bell": "en",
+  "Ночной ветер": "ru",
+  "さくら さくら": "ja",
+  "送别": "zh",
+};
+
+/** the languages EN/TR/FI chooses between (a Lang added to the engine must be added here too) */
+const LATIN: Record<Lang, true> = { en: true, tr: true, fi: true };
+
+/** whether a song's language is one EN/TR/FI chooses (picking the song sets it) */
+export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
 
 export interface Tune {
   id: string;
@@ -16,6 +40,8 @@ export interface Tune {
   phrases: [number, number][][];
   /** a demo song's own words: choosing it puts them in the lyrics, and Sing sings them a syllable to a note */
   lyrics?: string;
+  /** a demo song's language (a mood has none: it takes words in any) */
+  lang?: SongLang;
 }
 
 /** the demo songs the moods take their melodies from */
@@ -96,6 +122,24 @@ const SONGS: Tune[] = DEMO_SONGS.filter((d) => !borrowed.has(d.name)).map((d) =>
   octave: d.octave,
   phrases: [d.notes.map(([m, b]): [number, number] => [m, b])],
   lyrics: d.lyrics,
+  lang: SONG_LANG[d.name],
 }));
 
 export const TUNES: readonly Tune[] = [...MOODS, ...SONGS];
+
+/** each language's name in the menu's headings, in the order the headings come */
+const LANG_NAMES: Record<SongLang, string> = {
+  en: "English",
+  tr: "Turkish",
+  fi: "Finnish",
+  zh: "Mandarin",
+  ja: "Japanese",
+  ko: "Korean",
+  ru: "Russian",
+};
+
+/** The Tune menu: the moods, then the songs under their language's heading. */
+export const TUNE_MENU: readonly { tune: Tune; group: string }[] = [
+  ...MOODS.map((tune) => ({ tune, group: "Tunes, any words" })),
+  ...(Object.keys(LANG_NAMES) as SongLang[]).flatMap((l) => SONGS.filter((t) => t.lang === l).map((tune) => ({ tune, group: `Songs in ${LANG_NAMES[l]}` }))),
+];

@@ -16,7 +16,7 @@ import { planSong, planNoteOn, planNoteOff, planMelisma } from "../wasm/engine.t
 import { EXHALE_LABEL } from "../wasm/engine.ts";
 import type { Gesture } from "../wasm/types.ts";
 import { nearestBody, type BodyMix } from "./body.ts";
-import { TUNES } from "../song/tunes.ts";
+import { isLatin, TUNES } from "../song/tunes.ts";
 import { fitSong, la } from "../song/fit.ts";
 
 /** A note on the piano roll, on the voice clock (s); t1 is null while it is held. */
@@ -136,15 +136,18 @@ export const useSing = create<SingState>((set, get) => ({
     else engine.setSungVibrato(cents);
   },
   setTune: (id) => {
-    const words = TUNES.find((t) => t.id === id)?.lyrics;
+    const song = TUNES.find((t) => t.id === id);
+    const words = song?.lyrics;
     const { lyrics, lang } = get();
     const asWritten = TUNES.some((t) => t.lyrics === lyrics);
     if (words !== undefined) {
-      // a demo song brings its words, in English or a script of its own; the player's own words
-      // and language come back with a mood
+      // a demo song brings its words; one in a Latin-script language sets EN/TR/FI to it (another
+      // script is read by its own front end, so the language stays as chosen). The player's own
+      // words and language come back with a mood
+      const read: Lang = isLatin(song!.lang) ? song!.lang : lang;
       if (!asWritten) ownWords = { lyrics, lang };
-      if (lyrics !== words || lang !== "en") {
-        set({ lang: "en" });
+      if (lyrics !== words || lang !== read) {
+        set({ lang: read });
         get().setLyrics(words);
       }
     } else if (asWritten && ownWords !== null) {

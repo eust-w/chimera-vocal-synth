@@ -289,6 +289,47 @@ describe("Sing mode, live keys", () => {
     sing().setLyrics("Hello there");
   });
 
+  test("the Tune menu lists the moods, then every song under its language; a Latin-script song sets EN/TR/FI, another script leaves it", async () => {
+    const { TUNES, TUNE_MENU, SONG_LANG, isLatin } = await import("../src/song/tunes.ts");
+    const { DEMO_SONGS } = await import("../src/wasm/engine.ts");
+    const sing = useSing.getState;
+    const byName = (n: string) => TUNES.find((t) => t.name === n)!;
+    // each demo song's language is declared (a song added to the engine's catalog needs a line in
+    // SONG_LANG), and every one the menu lists as a song has one
+    for (const t of TUNES.filter((t) => t.lyrics !== undefined)) expect(SONG_LANG[t.name], t.name).toBeDefined();
+    expect(Object.keys(SONG_LANG).every((n) => DEMO_SONGS.some((d) => d.name === n))).toBe(true);
+    expect([byName("送别"), byName("さくら さくら"), byName("Ночной ветер"), byName("Daisy Bell")].map((t) => t.lang)).toEqual(["zh", "ja", "ru", "en"]);
+    // EN, TR and FI are what picking a song can set; the other scripts read themselves
+    expect((["en", "tr", "fi", "zh", "ja", "ko", "ru"] as const).filter((l) => isLatin(l))).toEqual(["en", "tr", "fi"]);
+    // every tune once: the moods first, then the songs, each language's together under its heading
+    expect(TUNE_MENU.map((e) => e.tune.id).sort()).toEqual(TUNES.map((t) => t.id).sort());
+    const groups = TUNE_MENU.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i);
+    expect(groups[0]).toBe("Tunes, any words");
+    for (const g of groups) {
+      const at = TUNE_MENU.map((e, i) => (e.group === g ? i : -1)).filter((i) => i >= 0);
+      expect(at[at.length - 1] - at[0] + 1, g).toBe(at.length);
+    }
+    expect(TUNE_MENU.filter((e) => e.group === "Tunes, any words").every((e) => e.tune.lang === undefined)).toBe(true);
+    expect(TUNE_MENU.find((e) => e.tune.name === "送别")!.group).toBe("Songs in Mandarin");
+    expect(TUNE_MENU.find((e) => e.tune.name === "Daisy Bell")!.group).toBe("Songs in English");
+    // under TR, a song in Han script brings its words and leaves TR lit (Speak's language too)
+    sing().setTune("joyful");
+    sing().setLyrics("çok güzel");
+    sing().setLang("tr");
+    sing().setTune(byName("送别").id);
+    expect(sing().lyrics).toBe(byName("送别").lyrics!);
+    expect(sing().lang).toBe("tr");
+    // a Latin-script song sets EN; a mood brings back the player's words and TR
+    sing().setTune(byName("Daisy Bell").id);
+    expect(sing().lang).toBe("en");
+    sing().setTune("joyful");
+    expect(sing().lyrics).toBe("çok güzel");
+    expect(sing().lang).toBe("tr");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("empty lyrics sing the tune on la, highlighting nothing", async () => {
     voice = new WasmVoice(FS);
     const sing = useSing.getState;
