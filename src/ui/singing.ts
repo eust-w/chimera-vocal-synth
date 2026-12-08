@@ -69,6 +69,9 @@ interface SingState {
   setKey: (semitones: number) => void;
 }
 
+/** Synthetic Tune id for live performance in Sing mode (not in TUNES). */
+export const LIVE_TUNE = "live";
+
 const KEPT = "chimera-sing";
 
 /**
@@ -99,6 +102,8 @@ export const DEFAULT_VIBRATO = 35;
 
 /** the player's words and their language while a demo song's are in the lyrics */
 let ownWords: { lyrics: string; lang: Lang } | null = null;
+/** last non-Live tune chosen, persisted if the user leaves on Live */
+let lastTune = atLoad.tune;
 
 export const useSing = create<SingState>((set, get) => ({
   lyrics: atLoad.lyrics,
@@ -165,6 +170,7 @@ export const useSing = create<SingState>((set, get) => ({
       get().setLyrics(ownWords.lyrics);
       ownWords = null;
     }
+    if (id !== LIVE_TUNE) lastTune = id;
     set({ tune: id });
   },
   setTempo: (x) => set({ tempo: x }),
@@ -175,7 +181,7 @@ useSing.subscribe((s, p) => {
   if (inPlugin) return;
   if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
   try {
-    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune, tempo: s.tempo, key: s.key }));
+    localStorage.setItem(KEPT, JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune === LIVE_TUNE ? lastTune : s.tune, tempo: s.tempo, key: s.key }));
   } catch {
     // not kept: the session still works
   }
@@ -401,6 +407,14 @@ export function clearPluginNotes(): void {
   seenVoices = [];
 }
 
+const liveNoteListeners = new Set<(midi: number, velocity: number) => void>();
+
+/** Called synchronously right before a live sung note (MIDI or keys) starts sounding. */
+export function onSingNoteOn(l: (midi: number, velocity: number) => void): () => void {
+  liveNoteListeners.add(l);
+  return () => liveNoteListeners.delete(l);
+}
+
 /**
  * A key: the next syllable at its pitch, on the voice the rules give it (`VoiceAlloc`). With more
  * than one voice, a note on a free voice within 50 ms of the note before sings that note's
@@ -409,6 +423,7 @@ export function clearPluginNotes(): void {
  */
 export function singNoteOn(midi: number, velocity: number, body: BodyMix): void {
   stopDemo();
+  for (const l of [...liveNoteListeners]) l(midi, velocity);
   const at = now();
   let v = alloc.pick(midi);
   const together = chord && alloc.count > 1 && !alloc.busy(v) && at - chord.at < CHORD_WINDOW ? chord : null;
