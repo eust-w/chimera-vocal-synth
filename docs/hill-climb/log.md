@@ -2950,8 +2950,11 @@ read the female's tip 0.2 → 7.6 ms (limit 7).
   weights the teeth source. A tip or blade stop (alveolar, dental, postalveolar, retroflex,
   alveolo-palatal) sets it to 0 from 40 ms before its span until a ramp before its release, so the
   burst keeps the source. Not out of a coronal fricative (the /s/ of /st/ closes from its groove: with
-  the gesture /st/ read −7.0 ms against +1.4), and not on an affricate's closure (its hiss is what sets
-  /tʃ/'s breathy closing apart from /dʒ/'s voiced one, `affricates.rs`). The groove follows the gesture's
+  the gesture /st/ read −7.0 ms against +1.4). An affricate's closure holds the obstacle source at its old
+  level (groove 3.0/4.53, a stopgap): `affricates.rs` pins its hiss from both sides, breathy enough to set
+  /tʃ/'s closing apart from /dʒ/'s (no flat blade: fine; flat blade at 0: male −1.3 against −1.8, limit
+  3 apart) and quiet enough that a Spanish-clusters PR's test reads its closure 50–80 ms (full gain: male
+  "ˈatʃa" 10 ms). Its breath should be its own source. The groove follows the gesture's
   activation linearly: blended like the vibrato it stayed near 0 through the ramp-out and her /t/ lost
   its burst (level /t/ 1.34 → 2.03). The teeth gain 3.0 → 4.53·10⁻⁶. Gesture records grow to 23
   targets, 280 bytes, layout version 2.
@@ -2960,7 +2963,7 @@ read the female's tip 0.2 → 7.6 ms (limit 7).
 
 | speakers, training | main 30f0e93 | the chink | + opening 0.13 | + teeth, no groove | this |
 |---|---|---|---|---|---|
-| score | 0.520 | 0.540 | 0.524 | 0.472 (fails stop_spans) | **0.466** |
+| score | 0.520 | 0.540 | 0.524 | 0.472 (fails stop_spans) | **0.458** |
 | M level /tʃ/ | 0.18 | 0.83 | 0.83 | 0 | 0 |
 | M level /v/ | 0.85 | 1.44 | 0.79 | 0.81 | 0.86 |
 | F level /tʃ/, /ʃ/ | 5.08, 4.71 | 5.08, 4.71 | | 2.79, 2.64 | 2.36, 2.87 |
@@ -2968,5 +2971,5 @@ read the female's tip 0.2 → 7.6 ms (limit 7).
 | M duration /v/ | 0.10 | 0.10 | 0.80 | 0.78 | 1.15 |
 
 - **Verdict against main: WORSE**, on M duration /v/ alone (0.96 against the men's 0.74: the 0.13
-  opening's, entry above). Held-out 0.510 → 0.501.
+  opening's, entry above). Held-out 0.510 → 0.500.
 - **Not run:** Whisper, the singer, the bench, a listener.

@@ -53,6 +53,9 @@ const FLAT_CLOSURE_PLACES: [&str; 5] = ["alveolar", "dental", "postalveolar", "r
 /// The flat blade starts this long before a stop's span (s), as the tongue's approach does.
 const FLAT_LEAD: f64 = 0.04;
 /// Its ramps (s): the groove is back a ramp's length before the release.
+/// An affricate's closure: the teeth source at the gain it had before Birkholz's (3.0 of 4.53·10⁻⁶),
+/// a stopgap until the closure's breath is its own source.
+const AFFRICATE_CLOSURE_GROOVE: f64 = 3.0 / 4.53;
 const FLAT_RAMP: f64 = 0.015;
 /// /ð/ after a nasal keeps a small opening: the speakers' has no dip there, nasal level throughout, and
 /// this reads about their level (hill-climb log, experiment 24).
@@ -596,15 +599,19 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
         // a tip or blade closing is a flat slit across the palate, not a sibilant's groove: its sheet
         // of air drives no obstacle source at the teeth. With one, a /t d/ after a vowel hissed 5-8 ms
         // past its span's start (stop_spans). Back to the groove before the release, so the burst
-        // keeps it. Not an affricate's closure: its breath, hiss included, is what sets /tʃ/ apart
-        // from /dʒ/'s voiced closing (affricates.rs)
-        if def.manner == Manner::Stop && FLAT_CLOSURE_PLACES.contains(&def.place) {
-            let release = t1;
+        // keeps it, and an affricate's frication. An affricate's closure keeps the obstacle source at its
+        // level before the teeth source rose (AFFRICATE_CLOSURE_GROOVE): its hiss is part of what sets
+        // /tʃ/'s breathy closing apart from /dʒ/'s voiced one, yet must stay under frication's level
+        // (affricates.rs, both)
+        if matches!(def.manner, Manner::Stop | Manner::Affricate) && FLAT_CLOSURE_PLACES.contains(&def.place) {
+            let affricate = def.manner == Manner::Affricate;
+            let release = if affricate { t0 + dur * AFFRICATE_CLOSURE } else { t1 };
             // out of a sibilant (the /s/ of /st/) the tongue closes from its groove: no flat slit
             let from_groove = prev_seg.and_then(|p| p.def.as_ref()).is_some_and(|d| d.manner == Manner::Fricative && FLAT_CLOSURE_PLACES.contains(&d.place));
             let start = t0 - FLAT_LEAD;
+            let groove = if affricate { AFFRICATE_CLOSURE_GROOVE } else { 0.0 };
             if !from_groove && release - 2.0 * FLAT_RAMP > start {
-                gestures.push(Gesture::new(start, release - 2.0 * FLAT_RAMP, FLAT_RAMP, FLAT_RAMP, 1.0, one(ControlKey::GROOVE, 0.0)).label("flat blade"));
+                gestures.push(Gesture::new(start, release - 2.0 * FLAT_RAMP, FLAT_RAMP, FLAT_RAMP, 1.0, one(ControlKey::GROOVE, groove)).label("flat blade"));
             }
         }
         // nasality: the velum lowers in anticipation (into the preceding vowel, as in English). The
