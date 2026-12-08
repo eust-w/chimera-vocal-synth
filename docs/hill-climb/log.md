@@ -2908,3 +2908,26 @@ band. The tract with the glottis closed is not it (F2 and F3 sharp, 12–138 Hz 
 - **Not run:** Whisper (not set up here), the singer (CSD isn't on this machine), the bench. No listener.
 - `folds_held_apart_meet_for_less_of_the_cycle` counted the folds closed at abduction + the chink; it now
   reads the folds' own area when the chink is apart. Its expectation (Zhang 2016) is unchanged.
+
+## Fork: a voiced fricative's folds part 0.13 cm², as its source says, now the click test lets them (2026-12-08, kept in this fork)
+
+With the chink apart, his /v/ read 8 dB loud (level −11.3, men −19.4, cost 1.44). By band, dB re the
+stressed vowels, the male's /v/ against the men's: 0–0.5k −13.3 / −20.1, 0.5–1k −30.2 / −37.5, 1–2k
+−35.6 / −36.2, 2–4k −35.2 / −39.1, 4–8k −28.6 / −42.5 (251 tokens each). The loud part is the voicing.
+
+- **Cause.** `VOICED_FRICATIVE_OPENING` sat at 0.09 where its own comment's sources (Stevens 1971, Elie
+  & Laprie's regime B) give about 0.13, and where 0.12–0.14 matched the speakers' voicing: the old
+  `an_f_does_not_click` blocked it (lead 38). That test now reads the onset's rise and passes at 0.13.
+- **Ruled out:** the chink port's missing viscous term (a 0.4·k cm slit on it): no term moved by 0.05.
+- **Speakers, training** (against main 30f0e93's 0.520; the chink alone read 0.540): **0.524**, WORSE.
+  M level /v/ 1.44 → 0.79 (main 0.85), F duration /v/ 1.31 → 0.57. Broken against main: M duration /v/
+  0.10 → 0.80 (0.92 against the men's 0.74), M burst, loudest tenth 0 → 0.54 (0.37 with the chink
+  alone), M level /tʃ/ 0.18 → 0.83 (the chink's, unchanged here).
+- **Tried, not kept: the teeth source ×1.51 (+3.6 dB)**, to Birkholz 2014's 10.5 dB of obstacle over a
+  labiodental source (lead 28; ours 6.9). On top of 0.13 it read **0.472**: every male sibilant level
+  inside the men's spread (/tʃ/ −13.6 → in), F level /tʃ/ 5.08 → 2.79, /ʃ/ 4.71 → 2.64; broken F duration
+  /h/ 0.47 → 0.99 and M duration /v/. But tip stops hiss as they close: in
+  `a_stop_after_a_vowel_sounds_closed_about_when_its_span_starts` the median fall moves −1.0 → 4.3 ms
+  (male), 0.2 → 7.6 (female, limit 7); lips and dorsum don't move. Look at why a closing tip's passing
+  channel drives the teeth source (it fades in below 0.5·k² cm²) before raising it.
+- **Not run:** Whisper, the singer, the bench, a listener.

@@ -44,9 +44,10 @@ const BREATH_SUNG_AT: f64 = 0.06;
 /// voicing share the lung pressure, which takes a glottis about as wide as the constriction
 /// (Stevens 1971; Elie & Laprie's "regime B"). Here that is a mean glottal area of about 0.13 cm²,
 /// through constrictions of 0.10-0.18. The pressure behind the constriction then rises and the
-/// voicing weakens by itself, most in /z/, whose constriction is the narrowest. 0.12-0.14 match the
-/// TSP speakers' voicing better; `an_f_does_not_click` stops them (hill-climb log, experiments 23 and 32).
-const VOICED_FRICATIVE_OPENING: f64 = 0.09;
+/// voicing weakens by itself, most in /z/, whose constriction is the narrowest. Held at 0.09 while
+/// `an_f_does_not_click` read the vowel's last pulses as a click (hill-climb log, experiments 23 and
+/// 32, lead 38); at 0.13 his /v/'s voicing falls toward the speakers' (fork entry, 2026-12-08).
+const VOICED_FRICATIVE_OPENING: f64 = 0.13;
 /// /ð/ after a nasal keeps a small opening: the speakers' has no dip there, nasal level throughout, and
 /// this reads about their level (hill-climb log, experiment 24).
 const DH_OPENING: f64 = 0.035;
