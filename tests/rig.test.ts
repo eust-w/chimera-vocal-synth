@@ -8,8 +8,10 @@ import * as THREE from "three";
 import { initEngine } from "./harness.ts";
 import type { Rig as RigT } from "../src/rig/rig.ts";
 import type { Pose } from "../src/rig/pose.ts";
-import { arm, leg, neutral, pose, PRESETS, RANGE, serializePose } from "../src/rig/pose.ts";
+import { arm, armsOut, leg, neutral, pose, PRESETS, RANGE, serializePose } from "../src/rig/pose.ts";
 import { aimNeck } from "../src/rig/aimNeck.ts";
+import { GAIT_STYLES, walkFrame } from "../src/rig/walk.ts";
+import { MuscleSystem } from "../src/rig/muscles.ts";
 
 test("copy pose round-trips presets and arbitrary joint angles", () => {
   let seed = 13;
@@ -34,6 +36,8 @@ test("copy pose round-trips presets and arbitrary joint angles", () => {
 
 type Mods = {
   Rig: typeof import("../src/rig/rig.ts").Rig;
+  vertexNormals: typeof import("../src/rig/rig.ts").vertexNormals;
+  armClearance: typeof import("../src/rig/rig.ts").armClearance;
   motion: typeof import("../src/rig/motion.ts");
   pose: typeof import("../src/rig/pose.ts");
   head: typeof import("../src/rig/head.ts");
@@ -47,7 +51,7 @@ beforeAll(async () => {
   await initEngine();
   // the head reads the engine's tables as it loads: after the engine
   const [rig, pose, head, analysis, body, a3d, motion, nerves] = await Promise.all([import("../src/rig/rig.ts"), import("../src/rig/pose.ts"), import("../src/rig/head.ts"), import("../src/ui/analysis.ts"), import("../src/ui/body.ts"), import("../src/ui/render/anatomy3d.ts"), import("../src/rig/motion.ts"), import("../src/rig/nerves.ts")]);
-  M = { Rig: rig.Rig, motion, pose, head, VoiceModel: analysis.VoiceModel, BODIES: body.PRESETS, REST_ARTIC: a3d.REST_ARTIC, nerves };
+  M = { Rig: rig.Rig, vertexNormals: rig.vertexNormals, armClearance: rig.armClearance, motion, pose, head, VoiceModel: analysis.VoiceModel, BODIES: body.PRESETS, REST_ARTIC: a3d.REST_ARTIC, nerves };
 });
 
 function loadRig(): RigT {
@@ -101,6 +105,42 @@ const maxMove = (A: ArrayLike<number>, B: ArrayLike<number>, ids: Iterable<numbe
   return m;
 };
 
+/** how far (cm) the deepest forearm or hand vertex is behind the skin of the trunk and thighs nearest it */
+function sunk(rig: RigT, P: Float32Array, N: Float32Array): number {
+  const INF = rig.INF;
+  const bone = (i: number) => {
+    let most = 0, at = 0;
+    for (let j = 0; j < INF; j++) {
+      if (rig.skinWeight[INF * i + j] > most) {
+        most = rig.skinWeight[INF * i + j];
+        at = rig.skinIndex[INF * i + j];
+      }
+    }
+    return rig.bones[at].name;
+  };
+  let deepest = 0;
+  for (const s of ["R", "L"]) {
+    const arm: number[] = [], body: number[] = [];
+    for (let i = 0; i < rig.bodyVertices; i++) {
+      const n = bone(i);
+      if ([`forearm.${s}`, `forearm2.${s}`, `hand.${s}`].includes(n)) arm.push(i);
+      else if (/^(hips|spine|chest|upperchest)/.test(n) || [`pelvis.${s}`, `thigh.${s}`, `thigh2.${s}`, `hipHelper.${s}`, `hipFront.${s}`].includes(n)) body.push(i);
+    }
+    for (const i of arm) {
+      let best = 36, q = -1;
+      for (const b of body) {
+        const d = at(P, i).distanceToSquared(at(P, b));
+        if (d < best) {
+          best = d;
+          q = b;
+        }
+      }
+      if (q >= 0) deepest = Math.max(deepest, -at(P, i).sub(at(P, q)).dot(at(N, q)));
+    }
+  }
+  return deepest;
+}
+
 describe("the body", () => {
   test("its only open edges are the neck's rim", () => {
     const rig = loadRig(), open = openEdges(rig);
@@ -127,6 +167,93 @@ describe("the body", () => {
       // seen from the front the hip, knee and ankle are in one vertical line
       const hip = rig.P[rig.bone(`thigh.${s}`)], ankle = rig.P[rig.bone(`foot.${s}`)];
       expect(Math.abs(ankle.z - hip.z)).toBeLessThan(0.05);
+    }
+  });
+
+  test("hanging arms clear the body, held out by what it measures, whichever way `plane` points (at anatomical zero a hand hung 3 cm inside the thigh, and so did one let down from \"arms forward\"); an arm that doesn't hang at the side is left alone (held out regardless, an arm across the chest was carried 20 cm off it)", () => {
+    const rig = loadRig();
+    const P = new Float32Array(3 * rig.n), N = new Float32Array(3 * rig.n);
+    const deep = (p: Pose) => {
+      rig.pose(p);
+      rig.skin(P);
+      M.vertexNormals(rig, P, N);
+      return sunk(rig, P, N);
+    };
+    // anatomical zero itself is left as it is, hands in the thighs
+    expect(deep(neutral())).toBeGreaterThan(2);
+    const clear = M.armClearance(rig);
+    expect(clear).toBeGreaterThan(2);
+    expect(clear).toBeLessThan(20);
+    expect(deep(armsOut(neutral(), clear))).toBeLessThan(0.5);
+    // up to 15 degrees up it hangs at the side whatever its plane (which means nothing at 0)
+    for (const raise of [0, 2, 5, 10, 15]) {
+      for (const plane of [-90, -60, 0, 60, 90, 120, 140]) {
+        expect([raise, plane, deep(armsOut(pose({ bothArms: { raise, plane } }), clear)) < 0.5]).toEqual([raise, plane, true]);
+      }
+    }
+    // an arm already further out is left where it is, and so is one raised, or lifted across the body
+    const out = (a: Pose["arms"]["R"]) => a.raise * Math.cos((a.plane * Math.PI) / 180);
+    for (const [name, p] of Object.entries(PRESETS)) {
+      for (const s of ["R", "L"] as const) {
+        const a = p.arms[s], b = armsOut(p, 8).arms[s];
+        if (a.raise >= 45 || (a.raise >= 20 && Math.abs(a.plane) >= 90) || out(a) >= 8) expect([name, s, b]).toEqual([name, s, a]);
+        else expect([name, s, out(b) >= out(a) - 1e-9 && out(b) <= 8 + 1e-9]).toEqual([name, s, true]);
+      }
+    }
+    expect(out(armsOut(neutral(), 8).arms.R)).toBeCloseTo(8, 6);
+    expect(out(armsOut(pose({ bothArms: { raise: 8, plane: 40 } }), 8).arms.L)).toBeCloseTo(8, 6);
+    const across = pose({ bothArms: { raise: 40, plane: 120, elbow: 90 } });
+    expect(armsOut(across, 8)).toEqual(across);
+  });
+
+  test("the walk and the jog repeat, on the spot, and keep the hands out of the thighs (with the upper arm turned in, the jog's bent elbow carried the hand 4 cm into the thigh at mid swing; without the arms held out, the walk's hand goes 2 cm in)", () => {
+    const rig = loadRig();
+    const P = new Float32Array(3 * rig.n), N = new Float32Array(3 * rig.n);
+    const clear = M.armClearance(rig);
+    const groups = (p: Pose) => [[p.body, RANGE.body], [p.spine, RANGE.spine], [p.neck, RANGE.neck], [p.arms.R, RANGE.arm], [p.arms.L, RANGE.arm], [p.legs.R, RANGE.leg], [p.legs.L, RANGE.leg]] as [Record<string, number>, Record<string, readonly [number, number]>][];
+    for (const style of GAIT_STYLES) {
+      const cycle = 1 / (style === "walk" ? 0.96 : 1.42);
+      let worst = 0;
+      // 4 s: more than a cycle of each
+      for (let f = 0; f < 96; f++) {
+        const { pose: p, phase } = walkFrame(f / 24, style, clear);
+        expect(phase).toBeGreaterThanOrEqual(0);
+        expect(phase).toBeLessThan(1);
+        for (const [angles, ranges] of groups(p)) {
+          for (const joint of Object.keys(ranges)) expect([style, f, joint, Number.isFinite(angles[joint])]).toEqual([style, f, joint, true]);
+        }
+        // on the spot
+        expect(p.body.x).toBe(0);
+        rig.pose(p);
+        rig.skin(P);
+        M.vertexNormals(rig, P, N);
+        worst = Math.max(worst, sunk(rig, P, N));
+      }
+      expect([style, worst < 0.5]).toEqual([style, true]);
+      // a cycle on, the same pose; half a cycle on, the other side's
+      const a = walkFrame(0.15, style, clear).pose, b = walkFrame(0.15 + cycle, style, clear).pose, c = walkFrame(0.15 + cycle / 2, style, clear).pose;
+      for (const [i, [angles, ranges]] of groups(a).entries()) {
+        for (const joint of Object.keys(ranges)) expect(groups(b)[i][0][joint]).toBeCloseTo(angles[joint], 6);
+      }
+      expect(c.legs.L.knee).toBeCloseTo(a.legs.R.knee, 6);
+      expect(c.arms.R.raise).toBeCloseTo(a.arms.L.raise, 6);
+    }
+    expect(walkFrame(0, "jog", clear).speedCmPerSec).toBeGreaterThan(walkFrame(0, "walk", clear).speedCmPerSec);
+    // it is the measured clearance that keeps the walk's hands out
+    let bare = 0;
+    for (let f = 0; f < 24; f++) {
+      rig.pose(walkFrame(f / 24 / 0.96, "walk", 0).pose);
+      rig.skin(P);
+      M.vertexNormals(rig, P, N);
+      bare = Math.max(bare, sunk(rig, P, N));
+    }
+    expect(bare).toBeGreaterThan(1);
+    // and the head stays within 5 degrees of level
+    for (const style of GAIT_STYLES) {
+      for (let f = 0; f < 24; f++) {
+        rig.pose(walkFrame(f / 24, style, clear).pose);
+        expect(Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(rig.S[rig.bone("head")]).y)).toBeLessThan(Math.sin((5 * Math.PI) / 180));
+      }
     }
   });
 });
@@ -537,6 +664,106 @@ describe("motion from other tools", () => {
     motion.pose(0.5);
     expect(jointsApart(dst, still, false).cm).toBeLessThan(0.01);
   });
+});
+
+describe("the muscles", () => {
+  test("a muscle works as the pose shortens it or as the gait loads it, and none works standing (their rest lengths were the A pose's: standing, the pectorals read a third contracted, and lit)", () => {
+    const rig = loadRig(), ms = new MuscleSystem(rig), skinned = new Float32Array(3 * rig.n);
+    expect(ms.muscles.length).toBe(30);
+    rig.pose(neutral());
+    ms.update(0);
+    for (const m of ms.muscles) expect([m.name, m.activation < 0.02]).toEqual([m.name, true]);
+    rig.pose(PRESETS["flex biceps"]);
+    ms.update(0);
+    expect(ms.byName.get("biceps.R")!.activation).toBeGreaterThan(0.5);
+    expect(ms.byName.get("biceps.L")!.activation).toBeGreaterThan(0.5);
+    expect(ms.byName.get("triceps.R")!.activation).toBeLessThan(0.1);
+    // the calf at push-off, by the gait's load: the pose alone doesn't shorten it
+    const step = walkFrame(0.44 / 0.96, "walk", 5);
+    rig.pose(step.pose);
+    ms.update(0);
+    expect(ms.byName.get("gastrocnemius.R")!.activation).toBeLessThan(0.3);
+    ms.update(0, step.loads);
+    expect(ms.byName.get("gastrocnemius.R")!.activation).toBeGreaterThan(0.6);
+    expect(ms.byName.get("gastrocnemius.L")!.activation).toBeLessThan(0.3);
+    // it comes on in a muscle's time, not at once
+    rig.pose(neutral());
+    ms.update(0);
+    rig.pose(PRESETS["flex biceps"]);
+    ms.update(1 / 60);
+    const soon = ms.byName.get("biceps.R")!.activation;
+    expect(soon).toBeGreaterThan(0.1);
+    expect(soon).toBeLessThan(0.5);
+    // drawing needs no GPU
+    rig.skin(skinned);
+    ms.draw(skinned);
+    ms.dispose();
+  });
+
+  test("every line of every muscle stays under the skin: standing, walking and jogging however hard it works, and in every preset as the pose works it (drawn from the skeleton alone, the pectorals stood 3.8 cm out of the standing body; carried by the skin's bones, blended, a jogging arm's triceps stood 0.8 cm out; carried by the skin to its very end, the biceps stood 1.3 cm out of a bent elbow's crook)", () => {
+    const rig = loadRig(), ms = new MuscleSystem(rig), P = new Float32Array(3 * rig.n);
+    const clear = M.armClearance(rig);
+    const tri = new THREE.Triangle(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), on = new THREE.Vector3();
+    // a ray this way from a point inside the body leaves it once more than it enters it (a
+    // limb pressed into the trunk is inside both); nearly straight down, it can't leave by
+    // the neck's open rim, and only the triangles over or under the muscle can meet it
+    const dx = 0.03, dy = -1, dz = 0.02;
+    /** how far (cm) the muscle's lines come out of the skin at P, at most */
+    const out = (m: (typeof ms.muscles)[number]): number => {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < m.spec.fibres + 3; i++) {
+        const line = ms.line(m, i, P);
+        for (let k = 0; k < line.n; k++) pts.push(at(line.a, k));
+      }
+      const box = new THREE.Box3().setFromPoints(pts).expandByScalar(8);
+      const tris: number[] = [];
+      for (let f = 0; f < rig.nq; f++) {
+        const q = rig.quads.subarray(4 * f, 4 * f + 4);
+        const x = P[3 * q[0]], z = P[3 * q[0] + 2];
+        if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
+        tris.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+      }
+      let worst = 0;
+      for (const p of pts) {
+        let wind = 0, near = Infinity;
+        for (let t = 0; t < tris.length; t += 3) {
+          tri.set(a.fromArray(P, 3 * tris[t]), b.fromArray(P, 3 * tris[t + 1]), c.fromArray(P, 3 * tris[t + 2]));
+          near = Math.min(near, tri.closestPointToPoint(p, on).distanceTo(p));
+          // Möller and Trumbore's ray and triangle test
+          const e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z, e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
+          const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+          const det = e1x * px + e1y * py + e1z * pz;
+          if (Math.abs(det) < 1e-12) continue;
+          const tx = p.x - a.x, ty = p.y - a.y, tz = p.z - a.z, u = (tx * px + ty * py + tz * pz) / det;
+          if (u < 0 || u > 1) continue;
+          const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (dx * qx + dy * qy + dz * qz) / det;
+          if (v < 0 || u + v > 1 || (e2x * qx + e2y * qy + e2z * qz) / det <= 1e-6) continue;
+          // leaving through it: the ray goes the way the triangle faces
+          wind += (e1y * e2z - e1z * e2y) * dx + (e1z * e2x - e1x * e2z) * dy + (e1x * e2y - e1y * e2x) * dz > 0 ? 1 : -1;
+        }
+        if (wind < 1) worst = Math.max(worst, near);
+      }
+      return worst;
+    };
+    const check = (name: string, p: Pose, work: number | null, limit: number) => {
+      rig.pose(p);
+      rig.skin(P);
+      ms.update(0);
+      for (const m of ms.muscles) {
+        if (work !== null) m.activation = work;
+        expect([name, m.name, out(m) < limit]).toEqual([name, m.name, true]);
+      }
+    };
+    // standing and through each gait, every muscle fully worked (its thickest): about 0.2 cm
+    // at most, sampled finely
+    check("standing", armsOut(neutral(), clear), 1, 0.3);
+    for (const style of GAIT_STYLES) {
+      for (let f = 0; f < 6; f++) check(`${style} ${f}`, walkFrame(f / 6 / (style === "walk" ? 0.96 : 1.42), style, clear).pose, 1, 0.3);
+    }
+    // the presets: joints at their limits, limbs folded on themselves
+    for (const [name, p] of Object.entries(PRESETS)) check(name, p, null, 0.25);
+    ms.dispose();
+  }, 30000);
 });
 
 describe("the nerve x-ray", () => {

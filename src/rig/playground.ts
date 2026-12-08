@@ -14,10 +14,12 @@ import type { HumanArtic } from "../wasm/types.ts";
 import type { BodyName, TelemetryMessage } from "../worklet/protocol.ts";
 import rigUrl from "./body.rig.bin?url";
 import { Motion, readMotion } from "./motion.ts";
-import { neutral, pose, PRESETS, RANGE, serializePose, type Pose } from "./pose.ts";
-import { neckTurns, Rig } from "./rig.ts";
+import { armsOut, neutral, pose, PRESETS, RANGE, serializePose, type Pose } from "./pose.ts";
+import { armClearance, neckTurns, Rig } from "./rig.ts";
 import { aimNeck } from "./aimNeck.ts";
-import { RigView } from "./view.ts";
+import { GAIT_STYLES, walkFrame, type GaitStyle } from "./walk.ts";
+import { CHIMERA_LOOK, RigView, type Look } from "./view.ts";
+import { MuscleSystem, type MuscleLoads } from "./muscles.ts";
 import type { Nerves, NerveView, NerveLook } from "./nerves.ts";
 
 const rigBytes = fetch(rigUrl).then((res) => res.arrayBuffer());
@@ -32,6 +34,9 @@ const [{ wearHead, HEAD_LOOKS, HEAD_LOOK }, { VoiceModel }, { REST_ARTIC }, nerv
   rigBytes,
 ]);
 
+// How far out a hanging arm is held so its hand clears the thigh: every figure wears the same
+// body. The sliders keep the pose as set (0° is anatomical zero); only the drawn arm is held out.
+const ARM_CLEAR = armClearance(new Rig(bytes));
 // WASM gives the same body and rate the same model handle. Keep the three possible models
 // for the page's lifetime so removing one figure cannot drop another figure's model.
 const models = new Map<BodyName, InstanceType<typeof VoiceModel>>();
@@ -55,6 +60,9 @@ composer.addPass(new OutputPass());
 
 const NERVE_LOOKS = { function: "by function", xray: "x-ray by depth", signal: "signal" };
 const isNerveLook = (look: string): look is NerveLook => Object.hasOwn(NERVE_LOOKS, look);
+/** the muscles look: the wireframe at a twentieth of its light (about a third as bright on screen) so the muscles under it read, the head as the default look draws it */
+const MUSCLE_LOOK = "muscles";
+const MUSCLE_SKIN: Look = { fill: CHIMERA_LOOK.fill, line: CHIMERA_LOOK.line.map((c) => c / 20) as Look["line"], edge: CHIMERA_LOOK.edge.map((c) => c / 20) as Look["edge"] };
 const SETTINGS_KEY = "chimera-rig-playground";
 const SPACING = 60;
 const clamp = THREE.MathUtils.clamp;
@@ -100,7 +108,7 @@ function jointGroups(p: Pose): { label: string; angles: Angles; ranges: Ranges; 
 
 function figureState(saved?: Partial<FigureState> | null): FigureState {
   const voice = saved?.voice && Object.hasOwn(BODIES, saved.voice) ? saved.voice : "male";
-  const look = saved?.look && (Object.hasOwn(HEAD_LOOKS, saved.look) || isNerveLook(saved.look)) ? saved.look : HEAD_LOOK;
+  const look = saved?.look && (Object.hasOwn(HEAD_LOOKS, saved.look) || isNerveLook(saved.look) || saved.look === MUSCLE_LOOK) ? saved.look : HEAD_LOOK;
   const p = neutral();
   const stored = jointGroups(pose(saved?.pose ?? {}));
   jointGroups(p).forEach(({ angles, ranges }, i) => {
@@ -122,6 +130,9 @@ class Figure {
   view: RigView | null = null;
   xray: NerveView | null = null;
   private nerves: Nerves | null = null;
+  private muscles: MuscleSystem | null = null;
+  /** the gait's loads on the muscles now */
+  private loads: MuscleLoads | null = null;
   private skinned: Float32Array | null = null;
   private posed: Pose | null = null;
   private rigMoved = true;
@@ -145,6 +156,7 @@ class Figure {
   liveArtic: HumanArtic | null = null;
   tween: { from: Pose; to: Pose; start: number } | null = null;
   motion: Motion | null = null;
+  gait: GaitStyle | null = null;
   motionTime = 0;
   motionRequest = 0;
   file: { data: ArrayBuffer; name: string; clips: string[]; index: number } | null = null;
@@ -163,6 +175,7 @@ class Figure {
     this.group.scale.setScalar(this.state.size);
     this.group.position.y = this.floor * (1 - this.state.size);
     this.head.resize(innerWidth, innerHeight);
+    this.muscles?.resize(innerWidth, innerHeight);
     this.xray?.resize(innerWidth, innerHeight, renderer.getPixelRatio());
   }
 
@@ -189,17 +202,29 @@ class Figure {
         this.xray.dispose();
         this.xray = null;
       }
-      this.head.setLook(HEAD_LOOKS[look]);
+      this.head.setLook(HEAD_LOOKS[look === MUSCLE_LOOK ? HEAD_LOOK : look]);
       this.view ??= new RigView(this.rig);
       this.skinned ??= new Float32Array(3 * this.rig.n);
       this.group.add(this.view.group);
+      this.view.look = look === MUSCLE_LOOK ? MUSCLE_SKIN : CHIMERA_LOOK;
       this.view.toneChanged();
+    }
+    if (look === MUSCLE_LOOK && !this.muscles) {
+      // Construction leaves the rig at anatomical zero.
+      this.muscles = new MuscleSystem(this.rig);
+      this.group.add(this.muscles.group);
+      this.resize();
+      this.posed = null;
+    } else if (look !== MUSCLE_LOOK && this.muscles) {
+      this.group.remove(this.muscles.group);
+      this.muscles.dispose();
+      this.muscles = null;
     }
   }
 
   stopMotion(): void {
     this.motionRequest++;
-    this.motion = null;
+    this.motion = this.gait = null;
     this.posed = null;
   }
 
@@ -220,10 +245,15 @@ class Figure {
     this.head.head.gazeAtCamera = speaking;
     this.lookBlend = clamp(this.lookBlend + elapsed * (speaking ? 1 / 0.3 : -1 / 0.4), 0, 1);
     const p = this.state.pose;
+    this.loads = null;
     if (this.motion) this.motion.pose(this.motionTime += Math.min(elapsed, 0.1));
-    else if (this.posed !== p) this.rig.pose(p);
+    else if (this.gait) {
+      const step = walkFrame(this.motionTime += Math.min(elapsed, 0.1), this.gait, ARM_CLEAR);
+      this.rig.pose(step.pose);
+      this.loads = step.loads;
+    } else if (this.posed !== p) this.rig.pose(armsOut(p, ARM_CLEAR));
     else if (!this.lookBlend) return;
-    this.posed = this.motion || this.lookBlend ? null : p;
+    this.posed = this.motion || this.gait || this.lookBlend ? null : p;
     this.rigMoved = true;
     if (!this.lookBlend) {
       this.neckAim = null;
@@ -264,6 +294,10 @@ class Figure {
       this.head.update(camera, artic, tele, dt);
       this.head.face(this.skinned, this.view.posed);
       this.view.update();
+      if (this.muscles) {
+        this.muscles.update(dt, this.loads);
+        this.muscles.draw(this.view.posed);
+      }
     }
     this.rigMoved = false;
     // Both looks update the mounted head: NerveView.update calls RigHead.update itself.
@@ -281,6 +315,7 @@ class Figure {
     this.group.clear();
     this.view?.dispose();
     this.xray?.dispose();
+    this.muscles?.dispose();
     this.head.dispose();
   }
 }
@@ -327,7 +362,7 @@ const button = (id: string) => el<HTMLButtonElement>(id);
 const options = (id: string, labels: string[]) => select(id).append(...labels.map((label) => new Option(label, label)));
 options("voice", Object.keys(BODIES));
 options("look", Object.keys(HEAD_LOOKS));
-select("look").append(...Object.entries(NERVE_LOOKS).map(([key, label]) => new Option(label, key)));
+select("look").append(...Object.entries(NERVE_LOOKS).map(([key, label]) => new Option(label, key)), new Option(MUSCLE_LOOK, MUSCLE_LOOK));
 options("preset", ["custom", ...Object.keys(PRESETS)]);
 select("preset").options[0].disabled = true;
 
@@ -455,13 +490,35 @@ jointGroups(neutral()).forEach(({ label, ranges }, index) => {
   el("joints").append(group);
 });
 
+const gaitButtons = GAIT_STYLES.map((style) => {
+  const b = document.createElement("button");
+  b.textContent = b.dataset.gait = style;
+  // on the spot, looping: pressed again it stops, as editing the pose does
+  b.onclick = () => {
+    const f = current(), on = f.gait !== style;
+    f.stopMotion();
+    // a preset still easing in is taken as arrived: left part-way, the pose kept was neither
+    if (f.tween) f.state.pose = f.tween.to;
+    f.tween = null;
+    if (on) {
+      f.gait = style;
+      f.motionTime = 0;
+    }
+    notice.value = "";
+    refreshMotion();
+  };
+  return b;
+});
+el("gaits").append(...gaitButtons);
+
 function refreshPose(): void {
   const groups = jointGroups(current().state.pose);
   for (const refresh of sliders) refresh(groups);
 }
 
 function refreshMotion(): void {
-  const { file, motion } = current();
+  const { file, motion, gait } = current();
+  for (const b of gaitButtons) b.setAttribute("aria-pressed", String(b.dataset.gait === gait));
   const name = el("motion-name");
   name.textContent = file ? file.name + (motion ? "" : " (stopped)") : "";
   name.hidden = !file;
@@ -686,6 +743,7 @@ async function play(f: Figure, name: string, read: () => Promise<ArrayBuffer>, i
     const motion = new Motion(f.rig, root, clips[clip]);
     f.tween = null;
     f.motion = motion;
+    f.gait = null;
     f.motionTime = 0;
     f.file = { data, name, index: clip, clips: clips.map((c) => `${c.name} (${c.duration.toFixed(1)} s)`) };
     if (f === current()) {
