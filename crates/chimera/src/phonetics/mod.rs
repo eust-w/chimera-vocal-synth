@@ -75,6 +75,11 @@ pub struct Segment {
     /// before ğ, "dağ" [daː]); None: as they give. An explicit `dur` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// a Mandarin syllable's lexical tone (1-4, 5 neutral), on its vowel: speech draws it as a
+    /// pitch contour over the syllable's voiced rhyme (to its `word_end`) instead of the intonation's
+    /// accents. None: no tone
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<u8>,
 }
 
 impl Segment {
@@ -168,6 +173,10 @@ pub struct Syllable {
     /// their second, more open target (~0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offglide_share: Option<f64>,
+    /// the lexical tone its front end read (Mandarin: 1-4, 5 neutral), after sandhi. A song
+    /// follows its melody instead, so it stays out of the JSON; speech (`mandarin::to_phrases`) says it
+    #[serde(skip)]
+    pub tone: Option<u8>,
 }
 
 /// Which end of its sung vowel a pitch bend sits at.
