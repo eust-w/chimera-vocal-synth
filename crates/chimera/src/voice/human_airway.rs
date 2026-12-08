@@ -60,6 +60,8 @@ pub struct HumanAirway {
     /// port's acoustic termination
     pub lung_port_coef: f64,
     pub glottis_port: usize,
+    /// the posterior gap between the arytenoids, in parallel with the folds (`glottis_port`)
+    pub chink_port: usize,
     pub velum_port: usize,
     pub rad_lips: usize,
     pub rad_nose: usize,
@@ -154,6 +156,11 @@ impl HumanAirway {
         let lung_port_excess = r_ac - LOWER_AIRWAY_R * (CM_H2O / 1000.0) / (k * k * k);
         let lung_port_coef = 1.0 - exp((-lung_port_excess * k / LOWER_AIRWAY_L) / fs);
         let glottis_port = net.add_port(trachea.last_node(), pharynx.first_node(), PortSpec::new(0.0, 0.3 * k).kinetic(0.37, 1.0).slit(1.4 * k));
+        // The posterior gap is a small triangle between the vocal processes, as deep as the folds,
+        // not a part of their 1.4 cm slit: in parallel, it leaks without taking the closure's
+        // excitation (Cranen & Schroeter 1995: a linked leak steepens the spectrum, a parallel
+        // chink leaves its slope as without a leak). Its area is the voice's chink.
+        let chink_port = net.add_port(trachea.last_node(), pharynx.first_node(), PortSpec::new(0.0, 0.3 * k).kinetic(0.37, 1.0));
         net.connect(pharynx.last_node(), oral.first_node());
         let velum_port = net.add_port(pharynx.last_node(), nasal.first_node(), PortSpec::new(0.0, 1.0 * k).kinetic(0.3, 0.8));
         // piriform fossae branch off ≈2.6 cm above the glottis
@@ -179,6 +186,7 @@ impl HumanAirway {
             lung_port_excess,
             lung_port_coef,
             glottis_port,
+            chink_port,
             velum_port,
             rad_lips,
             rad_nose,

@@ -105,6 +105,14 @@ pub struct ParametricGlottis {
     closure_sm: f64,
     amp_sm: f64,
     sm_coef: f64,
+    /// The chink as its own opening beside the folds (`chink_area`), not part of their area: a
+    /// posterior gap between the arytenoids is a duct in parallel with the vibrating glottis
+    /// (Cranen & Schroeter 1995). False: the chink is added to the folds' area, for voices that
+    /// have no port of their own for it.
+    pub chink_apart: bool,
+    chink_sm: f64,
+    /// the chink's area now (cm²), when `chink_apart`
+    pub chink_area: f64,
 }
 
 impl ParametricGlottis {
@@ -135,6 +143,9 @@ impl ParametricGlottis {
             closure_sm: 0.0,
             amp_sm: 0.0,
             sm_coef: 1.0 - exp(-1.0 / (0.004 * fs)),
+            chink_apart: false,
+            chink_sm: 0.0,
+            chink_area: 0.0,
         }
     }
 
@@ -222,7 +233,14 @@ impl ParametricGlottis {
         self.closure_sm += sc * (p.closure - self.closure_sm);
         self.static_sm += sc * (p.abduction + p.chink - self.static_sm);
         let vib = self.amp_sm * self.cycle_amp * self.voicing_sm * pulse;
-        let statics = self.static_sm * (1.0 - 0.92 * self.closure_sm);
+        // a glottal stop closes the posterior gap as well as the folds
+        let shut = 1.0 - 0.92 * self.closure_sm;
+        let mut statics = self.static_sm * shut;
+        if self.chink_apart {
+            self.chink_sm += sc * (p.chink - self.chink_sm);
+            self.chink_area = self.chink_sm * shut;
+            statics -= self.chink_area;
+        }
         let a = js_max(0.0, vib + statics);
         self.area = a;
         a
@@ -234,7 +252,7 @@ impl ParametricGlottis {
 
     /// How many of the smoothed values are denormal (for tests: none should be).
     pub fn denormal_states(&self) -> usize {
-        [self.dp_sm, self.voicing_sm, self.amp_sm, self.closure_sm, self.static_sm].iter().filter(|x| crate::airway::network::is_denormal(**x)).count()
+        [self.dp_sm, self.voicing_sm, self.amp_sm, self.closure_sm, self.static_sm, self.chink_sm].iter().filter(|x| crate::airway::network::is_denormal(**x)).count()
     }
 
     /// Zero the smoothed values that have decayed to nothing (see `AirwayNetwork::flush_tiny`):
@@ -247,6 +265,7 @@ impl ParametricGlottis {
         tiny(&mut self.amp_sm);
         tiny(&mut self.closure_sm);
         tiny(&mut self.static_sm);
+        tiny(&mut self.chink_sm);
     }
 }
 

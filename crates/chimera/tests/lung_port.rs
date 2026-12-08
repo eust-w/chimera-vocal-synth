@@ -70,7 +70,9 @@ fn folds_held_apart_meet_for_less_of_the_cycle() {
         for i in 0..(0.5 * FS) as usize {
             let a = g.next(7.0 * CM_H2O);
             if i as f64 > 0.25 * FS {
-                closed += i32::from(a <= abduction + 0.01 + 1e-9);
+                // the folds' area: with the chink a port of its own (`chink_apart`), it isn't in it
+                let chink = if g.chink_apart { 0.0 } else { 0.01 };
+                closed += i32::from(a <= abduction + chink + 1e-9);
                 n += 1;
             }
         }

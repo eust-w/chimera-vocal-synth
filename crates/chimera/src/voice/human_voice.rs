@@ -320,6 +320,7 @@ impl HumanVoice {
             max_penetration: 0.1,
             bend: 1.0,
         };
+        v.glottis.chink_apart = true;
         let x = v.artic.x;
         v.airway.apply(&x, 0.0);
         v.airway.net.snap_to_targets();
@@ -431,6 +432,7 @@ impl HumanVoice {
         let sub_node = self.airway.trachea.last_node();
         let supra = self.airway.pharynx.first_node();
         let gp = self.airway.glottis_port;
+        let cp = self.airway.chink_port;
         let n_ph = self.airway.n_ph;
         let n_or = self.airway.n_or;
         let ph_first = self.airway.pharynx.first_node();
@@ -449,6 +451,7 @@ impl HumanVoice {
                 net.set_fixed_pressure(lungs, self.p_lung_now + lung_excess * self.lung_flow);
                 let a = self.glottis.next(net.p[sub_node] - net.p[supra]);
                 net.set_port_area(gp, a);
+                net.set_port_area(cp, self.glottis.chink_area);
                 let y = net.step();
                 if self.dec.push(y) {
                     // output sample

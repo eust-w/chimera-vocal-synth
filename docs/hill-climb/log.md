@@ -2870,3 +2870,41 @@ read +6.0 and set the test.
 - `the_click_measure_tells_a_click_from_a_vowel_tail` keeps the measure honest on made-up signals
   (a tail −4.6 dB, a click +21.2).
 - **This edits a judge**, which this README forbids. It's in this fork only, with the user's say-so.
+
+## Fork: the posterior chink is its own port beside the folds (2026-12-08, kept in this fork against a WORSE verdict)
+
+Both voices' stressed vowels sat 7–9 dB under the speakers' at 1–4 kHz (dB re 0–8 kHz: F −18.5 / −25.0
+against −10.8 / −16.4, M −19.9 / −26.2 against −10.6 / −18.6), while 4–8 kHz was right or loud. It is
+missing harmonics, not noise: the synth's harmonic peak over valley is higher than the speakers' in every
+band. The tract with the glottis closed is not it (F2 and F3 sharp, 12–138 Hz wide). Ablations on held
+/ɑ ɛ i/: only removing experiment 3's chink lifts 1–4 kHz (+3 to +6 dB) while lowering 4–8 kHz (−2 to −4).
+
+- **Cause.** The chink was added to the vibrating folds' area, inside their 1.4 cm slit: a linked leak.
+  Cranen & Schroeter 1995 (J. Phonetics 23, 165): a linked leak steepens the spectral slope; a parallel
+  chink (a separate duct, as in the posterior commissure) leaves it as without a leak or slightly flatter.
+  Elie & Laprie 2016 (ICASSP) model the glottis the same way: self-oscillating folds and a parallel chink.
+- **The change.** `HumanAirway.chink_port`: a port between the same nodes, the folds' depth (0.3 cm), the
+  same entry and exit losses, no slit term. `ParametricGlottis.chink_apart` (the human voice only; creatures
+  keep a linked chink) leaves the chink out of the folds' area and gives it as `chink_area`; a glottal stop
+  shuts it too. Its area is experiment 3's law, unchanged. Closed-glottis analyses (calibration, the
+  goldens' transfer functions) see it shut; the UI's live analysis cuts it.
+- **Tried first, reverted:** an LF return phase (Ta = 0.06·(1 − sharpness)·T0) on an abrupt closure: her
+  1–4 kHz +1 dB, his −1 to −2, H1−H2 +2.4 to +3.7, speakers WORSE. And removing the chink (a measurement):
+  1–4 kHz +2 to +4 dB, the vowels 2 dB louder, twenty consonant level terms broken.
+
+| speakers, training (main 30f0e93 → this) | before | after | people |
+|---|---|---|---|
+| score | 0.520 | 0.540 (WORSE: M level /tʃ/ 0.18 → 0.83, /v/ 0.85 → 1.44) | 0.277 |
+| F vowel band 1–2k / 2–4k / 4–8k | −18.5 / −25.0 / −31.0 | −15.0 / −20.9 / −32.8 | −10.8 / −16.4 / −29.3 |
+| M vowel band 1–2k / 2–4k / 4–8k | −19.9 / −26.2 / −29.6 | −16.2 / −24.1 / −31.9 | −10.6 / −18.6 / −35.0 |
+| H1−H2 F / M | −1.4 / +0.5 | −2.4 / −0.4 | −2.9 / −4.0 |
+| voice group F / M (diagnostic) | 0.97 / 1.16 | 0.41 / 0.56 | |
+| spectrum group F / M (diagnostic) | 1.23 / 1.52 | 1.08 / 1.32 | |
+
+- **Why WORSE.** The vowels gain their 1–4 kHz and about 0.5–1 dB of level, so every consonant reads that
+  much quieter against them: the loud ones improve (/p b w f/), the quiet ones get worse (/tʃ ʃ n m j k t d
+  h/). His /v/ rises 2 dB on its own: less of his voicing through it leaks away. The quiet consonants are
+  old leads (10, 11, 28, 29), not this change's.
+- **Not run:** Whisper (not set up here), the singer (CSD isn't on this machine), the bench. No listener.
+- `folds_held_apart_meet_for_less_of_the_cycle` counted the folds closed at abduction + the chink; it now
+  reads the folds' own area when the chink is apart. Its expectation (Zhang 2016) is unchanged.
