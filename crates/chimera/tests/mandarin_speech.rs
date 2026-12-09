@@ -80,9 +80,10 @@ fn sandhi_and_neutral_tones_reach_the_vowels() {
 /// THCHS-30 sentences.
 #[test]
 fn y_and_w_start_a_spoken_syllable() {
-    let ph = phrases("yè yuè wài wù yī yǒu");
+    let ph = phrases("yè yuè wài wù yī yǒu wǒ");
     let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
-    assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠"]);
+    // 我 keeps its rounding into the vowel (w into an open ɔ was heard as 了)
+    assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠", "w", "u̠ɔ"]);
 }
 
 /// Every Mandarin vowel has a duration of its own. Without one a vowel fell back to 80 ms: 火's was
@@ -96,4 +97,13 @@ fn every_mandarin_vowel_has_a_duration() {
     let ph = phrases(text);
     let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::inherent_ms(v).is_none()).collect();
     assert!(missing.is_empty(), "no duration: {missing:?}");
+}
+
+/// h is [h] (as [x], 花 火 黄 were heard as 瓜 果 光: the lips closed on the velar constriction before
+/// the u medial) and l the clear [l̪] (drawn toward i, 李 刘 were heard as 以 有).
+#[test]
+fn h_and_l_keep_apart_from_g_and_y() {
+    let ph = phrases("huā lǐ");
+    let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
+    assert_eq!(ipa, ["h", "u̠a", "l̪", "i"]);
 }

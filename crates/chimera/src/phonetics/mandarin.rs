@@ -233,7 +233,9 @@ fn initial(i: &str) -> Option<(&'static str, Option<bool>)> {
         "l" => ("l", None),
         "g" => ("k", Some(false)),
         "k" => ("k", Some(true)),
-        "h" => ("x", None),
+        // [h], not the citation [x]: before a u medial the lips closed on the velar constriction,
+        // a silence then a release, and 花 话 火 黄 were heard as 瓜 挂 果 光 (h 21 % wrong, 6 % as [h])
+        "h" => ("h", None),
         "j" => ("tɕ", Some(false)),
         "q" => ("tɕ", Some(true)),
         "x" => ("ɕ", None),
@@ -670,7 +672,9 @@ fn spoken_onglide(nucleus: &str) -> Option<(&'static str, &'static str)> {
         "iəʊ̠" => ("j", "əʊ̠"),
         "i" => ("j", "i"),
         "u̠a" => ("w", "a"),
-        "u̠ɔ" => ("w", "ɔ"),
+        // 我 keeps its rounding into the vowel: w straight into an open ɔ was heard as 了 or 罗
+        // (wo 20 % wrong, 5 % with it; the same for every w- syllable made the others worse)
+        "u̠ɔ" => ("w", "u̠ɔ"),
         "u̠ɑ" => ("w", "ɑ"),
         "u̠ə" => ("w", "ə"),
         "u̠aɪ" => ("w", "aɪ"),
@@ -706,7 +710,10 @@ pub fn to_phrases(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon) -> Ve
                 nucleus.tone = Some(t);
                 nucleus.stress = Some(u8::from(t != 5));
             }
-            segments.extend(s.onset.iter().cloned());
+            // spoken, l is the clear lateral, its tongue body held low: drawn toward a following i,
+            // [l] was as loud as the vowel and heard as y (李 刘 林 as 以 有 音). Sung, the body must
+            // reach a medial i before the beat (梁), so the song keeps [l].
+            segments.extend(s.onset.iter().map(|c| if s.tone.is_some() && c.ipa == "l" { Segment { ipa: "l̪".into(), ..c.clone() } } else { c.clone() }));
             // spoken, y- and w- are the syllable's onset (sung, they stay in the rhyme, on the beat)
             if s.tone.is_some() && s.onset.is_empty() {
                 if let Some((glide, rest)) = spoken_onglide(&nucleus.ipa) {
