@@ -54,7 +54,6 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
         "ɯ" => (135.0, 40.0),
-        // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
         // Mandarin's own vowels, as long as their nearest neighbours here: ɤ (e: 的 了 这) as the mid
         // vowels, ou as oʊ, the apical vowels (是 四) as i, er as ɝ (er4 as a), a rising final (glide
         // + vowel: 家 话 学 火) as the two-vowel nuclei below, and the three-vowel ones as aɪ. Not in the
@@ -67,6 +66,7 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "aɝ" => (230.0, 80.0),
         "ia" | "iɛ" | "iɑ" | "iʊ̠" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "yɛ" => (230.0, 120.0),
         "iaʊ̠" | "iəʊ̠" | "u̠aɪ" | "u̠eɪ" => (250.0, 150.0),
+        // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "oi" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
         // consonants
         "p" => (85.0, 50.0),
