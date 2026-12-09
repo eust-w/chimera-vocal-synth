@@ -656,6 +656,32 @@ impl FrontEnd for Pinyin {
     }
 }
 
+/// A spoken syllable spelled with y- or w- (the only ones with no onset: one with no initial starts
+/// with [ʔ]) → its approximant and the vowel after it. Inside the rhyme, as singing has it, the glide
+/// ran on from the vowel before and the syllable wasn't heard at all: SenseVoice dropped 叶 爷 月 外
+/// 物 in 50-100 % of their THCHS-30 sentences.
+fn spoken_onglide(nucleus: &str) -> Option<(&'static str, &'static str)> {
+    Some(match nucleus {
+        "ia" => ("j", "a"),
+        "iɛ" => ("j", "ɛ"),
+        "iɑ" => ("j", "ɑ"),
+        "iʊ̠" => ("j", "ʊ̠"),
+        "iaʊ̠" => ("j", "aʊ̠"),
+        "iəʊ̠" => ("j", "əʊ̠"),
+        "i" => ("j", "i"),
+        "u̠a" => ("w", "a"),
+        "u̠ɔ" => ("w", "ɔ"),
+        "u̠ɑ" => ("w", "ɑ"),
+        "u̠ə" => ("w", "ə"),
+        "u̠aɪ" => ("w", "aɪ"),
+        "u̠eɪ" => ("w", "eɪ"),
+        "u̠" => ("w", "u̠"),
+        "yɛ" => ("ɥ", "ɛ"),
+        "y" => ("ɥ", "y"),
+        _ => return None,
+    })
+}
+
 /// Phrase punctuation, Chinese and Latin: a phrase ends at each, a question at ？ and ?.
 fn is_phrase_punct(c: char) -> bool {
     matches!(c, '。' | '！' | '？' | '，' | '、' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
@@ -681,6 +707,13 @@ pub fn to_phrases(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon) -> Ve
                 nucleus.stress = Some(u8::from(t != 5));
             }
             segments.extend(s.onset.iter().cloned());
+            // spoken, y- and w- are the syllable's onset (sung, they stay in the rhyme, on the beat)
+            if s.tone.is_some() && s.onset.is_empty() {
+                if let Some((glide, rest)) = spoken_onglide(&nucleus.ipa) {
+                    segments.push(Segment::new(glide));
+                    nucleus.ipa = rest.into();
+                }
+            }
             segments.push(nucleus);
             segments.extend(s.coda.iter().cloned());
             word.push_str(&s.text);
