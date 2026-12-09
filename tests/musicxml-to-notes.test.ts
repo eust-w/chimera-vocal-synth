@@ -4,12 +4,14 @@
  * can't fit to their notes stop the tool rather than shift every later syllable.
  */
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const TOOL = fileURLToPath(new URL("../tools/musicxml-to-notes.ts", import.meta.url));
+// the tool runs as a subprocess with a 20 s limit of its own; the test limit must be longer than that
+setDefaultTimeout(30_000);
 const CONTROL_MXL = fileURLToPath(new URL("./fixtures/control-container.mxl", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "musicxml-"));
 
@@ -119,6 +121,10 @@ describe("musicxml-to-notes", () => {
       [words("DC"), '"DC"'],
       [words("D.C"), '"D.C"'],
       [words("D.S"), '"D.S"'],
+      [words("DC al Coda"), '"DC al Coda"'],
+      [words("<![CDATA[Fine]]>"), '"Fine"'],
+      [words("D&#46;C&#46;"), '"D.C."'],
+      [words("To&#32;Coda"), '"To Coda"'],
       [words("CODA"), '"CODA"'],
       [sign("segno"), "a segno sign"],
       [sign("coda"), "a coda sign"],
@@ -133,6 +139,17 @@ describe("musicxml-to-notes", () => {
     const c = run(score([`${commented}${note("C", 4, [["single", "one"]])}`]));
     expect(c.code).toBe(0);
     expect(JSON.parse(c.out).lyrics).toBe("one");
+    // initials that only look like D.C. / D.S. are sung
+    for (const text of ["D. S. Smith arr.", "DC Choir only"]) {
+      const i = run(score([`${words(text)}${note("C", 4, [["single", "one"]])}`]));
+      expect(i.code, text).toBe(0);
+      expect(JSON.parse(i.out).lyrics).toBe("one");
+    }
+    // a `<!--` inside CDATA is text, not a comment: the measures after it are all sung
+    const literal = run(score([`${words("<![CDATA[ literal <!-- ]]>")}${note("C", 4, [["single", "one"]])}`, note("D", 4, [["single", "two"]]), `<!-- a real comment -->${note("E", 4, [["single", "three"]])}`]));
+    expect(literal.code).toBe(0);
+    expect(JSON.parse(literal.out)).toMatchObject({ lyrics: "one two three" });
+    expect(JSON.parse(literal.out).notes.map((n: number[]) => n[0])).toEqual([60, 62, 64]);
     // words that only look like a mark are sung
     const ok = run(score([`${words("fine and slow")}${words("dolce")}${note("C", 4, [["single", "one"]])}`]));
     expect(ok.code).toBe(0);
@@ -154,7 +171,7 @@ describe("musicxml-to-notes", () => {
     const xml = score([note("C", 4, [["single", "\x1b]0;7\x07!"]])]).replace("<part-name>Voice", `<part-name>Voice${esc}`).replace('measure number="1"', `measure number="1${esc}"`);
     const path = join(dir, "control.musicxml");
     writeFileSync(path, xml);
-    const parts = Bun.spawnSync(["bun", TOOL, path]);
+    const parts = Bun.spawnSync(["bun", TOOL, path], { timeout: 20_000 });
     expect(parts.exitCode).toBe(0);
     const list = parts.stdout.toString();
     expect(list).toContain("P1\tVoice");

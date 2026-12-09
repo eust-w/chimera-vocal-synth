@@ -35,9 +35,9 @@ const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11
 /** the most measures a form may play once written out: a few hours of song, and a stop for a
  *  repeat count like 2000000000 that would otherwise grow the play order until memory runs out */
 const MAX_PLAYED = 10_000;
-/** a `<words>` direction that is a jump: D.C., D.C, DC, D.S., Da Capo, Dal Segno, To Coda, al Coda, al
+/** a `<words>` direction that is a jump: D.C., D.C, DC, D.S. (alone, or before "al ..." or a parenthetical, so "DC Choir" is not one), Da Capo, Dal Segno, To Coda, al Coda, al
  *  Fine, or Fine or Coda on its own (a "(2nd time)" after it allowed) */
-const JUMP_WORDS = /\bD\.\s*[CS]\b|\bD[CS]\b|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
+const JUMP_WORDS = /^\s*D\s*\.?\s*[CS]\s*\.?\s*(?:al\b.*|\([^)]*\))?\s*$|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -62,13 +62,25 @@ function printable(s: string): string {
 
 /** text from the score, unescaped and printable; a no-break space is a space */
 function unescape(s: string): string {
-  return printable(s)
-    .replace(/&#(?:0*160|x0*[aA]0);|&nbsp;/g, " ")
+  return printable(s.replace(/&#(?:(\d+)|x([0-9a-fA-F]+));/g, (m, dec?: string, hex?: string) => {
+    const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
+    return cp === 0xa0 ? " " : cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : m;
+  }))
+    .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
+}
+
+/** the text of a `<words>` body: CDATA sections as written, the rest unescaped */
+function directionText(raw: string): string {
+  return raw
+    .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
+    .map((part) => (part.startsWith("<![CDATA[") ? printable(part.slice(9, -3)) : unescape(part)))
+    .join("")
+    .trim();
 }
 
 /** a start tag's attributes, whatever their order or quotes (`number="1" type="start"` or
@@ -118,8 +130,8 @@ const spell = new Map(
 const [path, partId] = args;
 if (!path) fail("usage: bun tools/musicxml-to-notes.ts <score.mxl|score.musicxml> [part-id] [--bpm N] [--out part.json] [--spell ba=bah,...]");
 
-// comments never sound: a commented-out direction or sign is not a jump
-const xml = (await readScore(path)).replace(/<!--[\s\S]*?-->/g, "");
+// comments never sound: a commented-out direction or sign is not a jump (a `<!--` inside CDATA is text)
+const xml = (await readScore(path)).replace(/(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->/g, (_m, cdata?: string) => cdata ?? "");
 const parts = [...xml.matchAll(/<score-part(\s[^>]*)?>([\s\S]*?)<\/score-part>/g)].map((m) => ({ id: attrsOf(m[1] ?? "").id, name: unescape(tag(m[2], "part-name") ?? "") }));
 
 if (!partId) {
@@ -145,7 +157,7 @@ let tieOpen = false;
 const measures = [...body.matchAll(/<measure(\s[^>]*)?>([\s\S]*?)<\/measure>/g)].map((m) => ({ number: attrsOf(m[1] ?? "").number ?? "?", xml: m[2] }));
 for (const m of measures) {
   const marks = attrs(m.xml, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
-  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => unescape(w[1]).trim()).find((w) => JUMP_WORDS.test(w));
+  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => directionText(w[1])).find((w) => JUMP_WORDS.test(w));
   // what the message names: the text, or the sign (a playback mark names nothing more)
   const named = words ? `"${words}": ` : has(m.xml, "segno") ? "a segno sign: " : has(m.xml, "coda") ? "a coda sign: " : marks ? "" : null;
   if (named !== null) fail(`measure ${m.number}: ${named}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
