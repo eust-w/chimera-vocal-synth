@@ -138,6 +138,13 @@ const ALV_STOP: Tg = &[(TtX, 6.25), (TtY, 9.68)];
 const DENT_STOP: Tg = &[(TtX, 6.85), (TtY, 9.0)];
 const POSTALV_STOP: Tg = &[(TtX, 5.75), (TtY, 10.0)];
 const RETRO_STOP: Tg = &[(TtX, 5.45), (TtY, 10.05), (TtCurl, 0.95)];
+// Mandarin's and Russian's "retroflex" sibilants are apical postalveolars, the tip raised behind
+// the ridge where /ʃ/'s is (Ladefoged & Wu 1984; Ladefoged & Maddieson 1996), not curled back to
+// the palate: at TtX 5.45 their jet left the channel 3.5 cm behind the teeth, where the teeth source
+// fades, 12 dB quieter than real speakers' (THCHS-30), and 沙 书 were heard as 发 夫. The lips stay
+// open well past the channel's 0.15 cm² (a weak target, 0.6): before u̠ (0.15) they became the
+// narrowest point and the hiss came from the lips, an [f]. ʈ ɖ ɳ keep RETRO_STOP.
+const RETRO_AFFR: Tg = &[(TtX, 5.7), (TtY, 10.05), (TtCurl, 0.95), (LipAp, 0.6)];
 const PAL_STOP: Tg = &[(TbX, 3.75), (TbY, 8.45)];
 // velar closure: aimed past contact (the contact model caps penetration) so it seals wherever the
 // vowel puts the tongue body front–back, and the jaw rises part-way (open-vowel contexts leaked)
@@ -191,8 +198,9 @@ fn base() -> Vec<PhonemeDef> {
         c("z", "voiced alveolar fricative", M::Fricative, Voiced, "alveolar", t(&[(TtX, 6.6), (TtY, 8.8), (Jaw, 0.3)]), &[TtX, TtY, Jaw], 0.09).cal(0.1, TtY),
         c("ʃ", "voiceless postalveolar fricative", M::Fricative, Voiceless, "postalveolar", t(&[(TtX, 5.7), (TtY, 9.5), (Jaw, 0.35), (LipProt, 0.75), (LipWidth, 0.2)]), &[TtX, TtY, Jaw, LipProt, LipWidth], 0.12).cal(0.2, TtY),
         c("ʒ", "voiced postalveolar fricative", M::Fricative, Voiced, "postalveolar", t(&[(TtX, 5.7), (TtY, 9.5), (Jaw, 0.35), (LipProt, 0.75), (LipWidth, 0.2)]), &[TtX, TtY, Jaw, LipProt, LipWidth], 0.09).cal(0.22, TtY),
-        c("ʂ", "voiceless retroflex fricative", M::Fricative, Voiceless, "retroflex", t(&[(TtX, 5.45), (TtY, 9.7), (TtCurl, 0.9)]), TIP_CURL, 0.12).cal(0.15, TtY),
-        c("ʐ", "voiced retroflex fricative", M::Fricative, Voiced, "retroflex", t(&[(TtX, 5.45), (TtY, 9.7), (TtCurl, 0.9)]), TIP_CURL, 0.09).cal(0.17, TtY),
+        // at RETRO_AFFR's place, with its lips (see there)
+        c("ʂ", "voiceless retroflex fricative", M::Fricative, Voiceless, "retroflex", t(&[(TtX, 5.7), (TtY, 9.7), (TtCurl, 0.9), (LipAp, 0.6)]), TIP_CURL, 0.12).cal(0.15, TtY),
+        c("ʐ", "voiced retroflex fricative", M::Fricative, Voiced, "retroflex", t(&[(TtX, 5.7), (TtY, 9.7), (TtCurl, 0.9), (LipAp, 0.6)]), TIP_CURL, 0.09).cal(0.17, TtY),
         c("ç", "voiceless palatal fricative", M::Fricative, Voiceless, "palatal", t(&[(TbX, 3.75), (TbY, 8.25)]), &BODY, 0.12).cal(0.14, TbY),
         c("ʝ", "voiced palatal fricative", M::Fricative, Voiced, "palatal", t(&[(TbX, 3.75), (TbY, 8.25)]), &BODY, 0.09).cal(0.16, TbY),
         c("x", "voiceless velar fricative", M::Fricative, Voiceless, "velar", t(&[(TbX, 2.3), (TbY, 7.7)]), &[TbY], 0.12).cal(0.18, TbY),
@@ -217,14 +225,15 @@ fn base() -> Vec<PhonemeDef> {
         c("ʑ", "voiced alveolo-palatal fricative", M::Fricative, Voiced, "alveolo-palatal", t(ALVPAL_FRIC), &[TtX, TtY, TbX, TbY, Jaw, LipProt, LipWidth], 0.09).cal(0.19, TtY),
         c("tɕ", "voiceless alveolo-palatal affricate", M::Affricate, Voiceless, "alveolo-palatal", t(ALVPAL_STOP), &[TtX, TtY, TbX, TbY, LipProt, LipWidth], 0.14).rel("ɕ"),
         c("dʑ", "voiced alveolo-palatal affricate", M::Affricate, Voiced, "alveolo-palatal", t(ALVPAL_STOP), &[TtX, TtY, TbX, TbY, LipProt, LipWidth], 0.12).rel("ʑ"),
-        c("tʂ", "voiceless retroflex affricate", M::Affricate, Voiceless, "retroflex", t(RETRO_STOP), TIP_CURL, 0.14).rel("ʂ"),
-        c("dʐ", "voiced retroflex affricate", M::Affricate, Voiced, "retroflex", t(RETRO_STOP), TIP_CURL, 0.12).rel("ʐ"),
+        c("tʂ", "voiceless retroflex affricate", M::Affricate, Voiceless, "retroflex", t(RETRO_AFFR), TIP_CURL, 0.14).rel("ʂ"),
+        c("dʐ", "voiced retroflex affricate", M::Affricate, Voiced, "retroflex", t(RETRO_AFFR), TIP_CURL, 0.12).rel("ʐ"),
         c("pf", "voiceless labiodental affricate", M::Affricate, Voiceless, "labiodental", t(BILABIAL), &LIPS, 0.14).rel("f"),
         // approximants, laterals, taps, trills
         c("w", "labial-velar approximant", M::Approximant, Voiced, "labial-velar", t(&[(LipAp, 0.28), (LipProt, 1.0), (LipWidth, 0.05), (TbX, 2.45), (TbY, 7.45)]), &[LipAp, LipProt, LipWidth, TbX, TbY], 0.06),
         c("ʋ", "labiodental approximant", M::Approximant, Voiced, "labiodental", t(&[(Labiodental, 0.9), (LipAp, 0.25)]), &[Labiodental, LipAp], 0.06),
         c("ɹ", "alveolar approximant", M::Approximant, Voiced, "postalveolar", t(&[(TtX, 5.35), (TtY, 9.35), (TtCurl, 0.85), (LipProt, 0.5), (LipWidth, 0.3), (Root, -0.6), (TbX, 2.3), (TbY, 7.1)]), &[TtX, TtY, TtCurl, LipProt, LipWidth, Root], 0.065),
-        c("ɻ", "retroflex approximant", M::Approximant, Voiced, "retroflex", t(&[(TtX, 5.4), (TtY, 9.55), (TtCurl, 1.0)]), TIP_CURL, 0.065),
+        // Mandarin r: ʂ's place, so 日's tip stays put into its apical vowel
+        c("ɻ", "retroflex approximant", M::Approximant, Voiced, "retroflex", t(&[(TtX, 5.7), (TtY, 9.55), (TtCurl, 1.0)]), TIP_CURL, 0.065),
         c("j", "palatal approximant", M::Approximant, Voiced, "palatal", t(&[(TbX, 3.8), (TbY, 7.95), (Jaw, 0.25)]), &BODY, 0.055),
         c("ɥ", "labial-palatal approximant", M::Approximant, Voiced, "labial-palatal", t(&[(TbX, 3.8), (TbY, 7.95), (Jaw, 0.25), (LipAp, 0.28), (LipProt, 1.0), (LipWidth, 0.05)]), &[TbX, TbY, Jaw, LipAp, LipProt, LipWidth], 0.055),
         c("ɰ", "velar approximant", M::Approximant, Voiced, "velar", t(&[(TbX, 2.35), (TbY, 7.45)]), &BODY, 0.06),
