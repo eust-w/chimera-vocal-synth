@@ -159,6 +159,15 @@ async function run(viewport: { width: number; height: number }, tag: string) {
   // sing mode: a key sings the marked syllable and moves the cursor; legato; a demo song
   await page.getByRole("radio", { name: "Sing" }).click();
   await page.waitForTimeout(600);
+  // ZH chosen with Sing open swaps in Chinese lyrics: they read as syllables once the lexicon loads
+  // (they stayed none: the Sing panel loads it only when it mounts)
+  await page.locator(".s-lyrics").getByRole("button", { name: "Mandarin" }).click();
+  await page.locator(".syl").first().waitFor({ timeout: 5000 }).catch(() => {});
+  const zhSyls = await page.locator(".syl").allTextContents();
+  logs.push(`[${tag}] ZH in Sing: ${zhSyls.slice(0, 4).join(" ")} (${zhSyls.length} syllables)`);
+  if (zhSyls[0] !== "你") errors.push(`[${tag}] choosing ZH with Sing open left its lyrics unread (${JSON.stringify(zhSyls.slice(0, 4))})`);
+  await page.locator(".s-lyrics").getByRole("button", { name: "English" }).click();
+  await page.waitForTimeout(200);
   const rms = () =>
     page.evaluate(() => {
       // @ts-expect-error debug handle

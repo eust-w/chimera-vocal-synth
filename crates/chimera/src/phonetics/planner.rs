@@ -818,8 +818,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             nuclear = i as isize;
         }
     }
-    // lexical tones (Mandarin): the last toned syllable is the phrase's end (a full third tone)
-    let last_toned = v_idx.iter().rev().find(|&&i| segs[i].tone.is_some()).copied();
+    // lexical tones (Mandarin): the last toned syllable is the phrase's end (a full third tone). Its
+    // first half: a diphthong's later halves draw no tone, and as the last one, 好。 lost its final
+    // rise and 好？ its question raise
+    let last_toned = v_idx.iter().rev().find(|&&i| segs[i].tone.is_some() && !segs[i].glide_from).copied();
     let mut prev_tone: Option<u8> = None;
     for (n, &i) in v_idx.iter().enumerate() {
         let s = &segs[i];
@@ -835,7 +837,8 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 e += 1;
             }
             let end_t = times[e].t1;
-            // and its onset: a voiced initial (m n l r) already says the tone
+            // and its onset: the contour starts with the syllable's first consonant, so a voiced
+            // initial (m n l r) already says the tone
             let mut k = i;
             while k > 0 && !segs[k - 1].word_end && segs[k - 1].vowel.is_none() {
                 k -= 1;

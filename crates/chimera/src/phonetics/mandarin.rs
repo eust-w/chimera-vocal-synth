@@ -214,7 +214,8 @@ fn voice_lag(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
         (_, Some(true)) => Some(MANDARIN_VOT),
         ("p" | "t" | "k", Some(false)) => Some(0.015),
         ("tɕ" | "tʂ" | "ts", Some(false)) => Some(0.018),
-        ("f" | "x" | "ʂ", _) => Some(0.027),
+        // h ([h] since it was [x]: its 27 ms kept, not measured again)
+        ("f" | "h" | "ʂ", _) => Some(0.027),
         ("s", _) => Some(0.034),
         _ => None,
     }
