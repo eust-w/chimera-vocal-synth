@@ -84,3 +84,24 @@ fn y_and_w_start_a_spoken_syllable() {
     let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
     assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠"]);
 }
+
+/// Spoken Mandarin runs at its own pace, slower than the duration rules give English: at their pace
+/// SenseVoice misheard a third of the syllables.
+#[test]
+fn spoken_mandarin_takes_its_own_pace() {
+    let ph = phrases("mā mā mā mā");
+    let toned: Vec<Segment> = ph[0].segments.clone();
+    let toneless: Vec<Segment> = toned.iter().cloned().map(|s| Segment { tone: None, ..s }).collect();
+    let len = |segments: Vec<Segment>| {
+        let input = [PhraseInput { segments, intonation: None, pause: None }];
+        plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.0, f0: Some(BASE), ..Default::default() }).end
+    };
+    let (a, b) = (len(toned), len(toneless));
+    assert!(a / b > 1.08, "toned {a:.3} s, toneless {b:.3} s");
+    // sung, the notes set the time
+    let sung = |segments: Vec<Segment>| {
+        let input = [PhraseInput { segments, intonation: None, pause: None }];
+        plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.0, f0: Some(BASE), sung: Some(true), ..Default::default() }).end
+    };
+    assert!((sung(ph[0].segments.clone()) / sung(ph[0].segments.iter().cloned().map(|s| Segment { tone: None, ..s }).collect()) - 1.0).abs() < 1e-9);
+}
