@@ -84,3 +84,16 @@ fn y_and_w_start_a_spoken_syllable() {
     let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
     assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠"]);
 }
+
+/// Every Mandarin vowel has a duration of its own. Without one a vowel fell back to 80 ms: 火's was
+/// 74 ms where 老's was 204, and SenseVoice misheard 28 % of the syllables of THCHS-30 sentences
+/// (14 % with them).
+#[test]
+fn every_mandarin_vowel_has_a_duration() {
+    let text = "bā bō dē bī bū nǚ ér bāi bēi bāo dōu bān bēn bāng bēng dōng jiā bīe biāo diū biān bīn \
+                jiāng bīng jiōng guā duō guāi duī duān dūn guāng wēng juē juān jūn zī zhī èr de \
+                yā yē yuē wā wō wāi wēi yōu yāo yī wū yū yīn yíng yuán yún yōng yáng wáng wén";
+    let ph = phrases(text);
+    let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::inherent_ms(v).is_none()).collect();
+    assert!(missing.is_empty(), "no duration: {missing:?}");
+}
