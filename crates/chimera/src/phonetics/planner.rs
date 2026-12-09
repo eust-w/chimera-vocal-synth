@@ -142,12 +142,6 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// Spoken Mandarin's pace against the duration rules (a speaking-rate multiplier). The rules, made
-/// for English, gave Mandarin 0.19 s a syllable where THCHS-30's ten D speakers take 0.21 (2,495 read
-/// sentences, pauses out); at that pace SenseVoice misheard 33 % of the syllables of 60 of their
-/// sentences, at 0.9 28 %. Slower still helps the recogniser (0.75: 23 %) but is slower than people talk.
-const MANDARIN_PACE: f64 = 0.9;
-
 /// A rising nucleus (a rising diphthong or a triphthong): its first part is a short glide.
 pub fn is_rising(ipa: &str) -> bool {
     matches!(ipa, "ia" | "iɛ" | "iɑ" | "iʊ" | "ua" | "uo" | "uɑ" | "uə" | "yɛ" | "uɔ" | "əɝ" | "aɝ" | "iaʊ" | "iəʊ" | "uaɪ" | "ueɪ" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "u̠aɪ" | "u̠eɪ" | "iʊ̠" | "iaʊ̠" | "iəʊ̠")
@@ -477,8 +471,6 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, glide: s.glide, tone: s.tone, word_end: s.word_end });
         }
     }
-    // spoken Mandarin (its syllables carry tones) at the THCHS-30 speakers' pace
-    let rate = if o.sung != Some(true) && segs.iter().any(|s| s.tone.is_some()) { rate * MANDARIN_PACE } else { rate };
     for s in segs.iter_mut() {
         let v = vowel_artic(s.ipa, body);
         if v.is_some() {
