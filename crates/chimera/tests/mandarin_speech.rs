@@ -92,7 +92,7 @@ fn y_and_w_start_a_spoken_syllable() {
 #[test]
 fn every_mandarin_vowel_has_a_duration() {
     let text = "bā bō dē bī bū nǚ ér bāi bēi bāo dōu bān bēn bāng bēng dōng jiā bīe biāo diū biān bīn \
-                jiāng bīng jiōng guā duō guāi duī duān dūn guāng wēng juē juān jūn zī zhī èr de \
+                jiāng bīng jiōng guā duō guāi duī duān dūn guāng wēng juē juān jūn zī zhī èr de5 \
                 yā yē yuē wā wō wāi wēi yōu yāo yī wū yū yīn yíng yuán yún yōng yáng wáng wén";
     let ph = phrases(text);
     let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::inherent_ms(v).is_none()).collect();
@@ -106,4 +106,28 @@ fn h_and_l_keep_apart_from_g_and_y() {
     let ph = phrases("huā lǐ");
     let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
     assert_eq!(ipa, ["h", "u̠a", "l̪", "i"]);
+}
+
+/// A phrase's last syllable is its end whatever its rhyme: 好 (a diphthong) rises at a statement's end
+/// as 马 does, and a question raises it. Its later half drew no tone, and as the phrase's last vowel
+/// it took the end from the half that did: 你好。 ended low and level.
+#[test]
+fn a_diphthong_at_a_phrase_end_still_ends_it() {
+    let rhyme = |text: &str| {
+        let ph = phrases(text);
+        let input: Vec<PhraseInput> = ph.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
+        let plan = plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.3, f0: Some(BASE), ..Default::default() });
+        let mut v = HumanVoice::new(FS, BODY_MALE, oversample_for(FS));
+        v.set_source(&SourcePatch::f0(BASE));
+        v.schedule(&plan.gestures);
+        let mut out = vec![0f32; (FS * (plan.end + 0.3)) as usize];
+        v.render(&mut out);
+        let a = plan.segments.iter().find(|s| s.ipa == "a").unwrap();
+        let u = plan.segments.iter().find(|s| s.ipa == "ʊ̠").unwrap();
+        (st(f0_at(&out, (a.t0 + a.t1) / 2.0)), st(f0_at(&out, u.t0 + 0.85 * (u.t1 - u.t0))))
+    };
+    let (mid, end) = rhyme("hǎo.");
+    assert!(end - mid > 3.0, "好。 {mid:.1} → {end:.1} st: no final rise");
+    let (qmid, _) = rhyme("hǎo?");
+    assert!(qmid - mid > 1.0, "好？ {qmid:.1} st against 好。 {mid:.1}: not raised");
 }
