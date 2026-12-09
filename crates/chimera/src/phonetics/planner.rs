@@ -763,11 +763,11 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 k -= 1;
             }
             let start = times[k].t0;
-            // the table holds the phrase's own fall: high after a pause, low at its end
+            let decl = 1.0 - 0.1 * (t0 - o.t0) / total;
             let last = Some(i) == last_toned;
             let question = last && o.intonation == Some(Intonation::Question);
             let contour = tone_contour(tone, prev_tone, last);
-            tone_gestures(&contour, f0 * if question { QUESTION_RAISE } else { 1.0 }, start, t0, end_t, gestures);
+            tone_gestures(&contour, f0 * decl * if question { QUESTION_RAISE } else { 1.0 }, start, t0, end_t, gestures);
             prev_tone = Some(tone);
             continue;
         }
@@ -822,57 +822,47 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     Timing { end, last }
 }
 
+/// Chao's five pitch levels (1 low .. 5 high) in semitones from the speaker's base pitch: level 1
+/// a little under it, level 5 about an octave's two-thirds above (a speaker's tone range).
+fn chao_st(level: f64) -> f64 {
+    -2.0 + (level - 1.0) * 2.5
+}
+
 /// A question's last syllable keeps its tone, raised (about 2 semitones)
 const QUESTION_RAISE: f64 = 1.12;
 
-/// Where a Mandarin tone's pitch goes through its syllable's rhyme: semitones from the speaker's
-/// median pitch at 0, 1/4, 1/2, 3/4 and all of the rhyme, by the tone before it (none after a pause; then 1-4 and the neutral tone).
-/// Medians over the THCHS-30 corpus's ten D speakers (2,495 read sentences, about 50,000 syllables,
-/// aligned with MFA's Mandarin model; pitch by pYIN, each speaker's own median as 0). Read speech
-/// moves through about a third of the citation forms' range: tone 1 sits 2-3 semitones up, tone 4
-/// falls about 3, tone 2 rises about 2 from a low start, tone 3 falls low and stays there. A tone
-/// starts where the one before left it (after a tone 3 everything starts low, Xu 1997's carry-over),
-/// and a phrase's first syllable starts higher. The neutral tone follows the tone before it.
-const TONE_ST: [[[f64; 5]; 6]; 5] = [
-    [[3.5, 3.4, 3.5, 3.6, 3.5], [2.7, 2.5, 2.4, 2.5, 2.4], [2.2, 2.2, 2.2, 2.3, 2.2], [1.1, 1.2, 1.3, 1.5, 1.4], [1.6, 1.6, 1.7, 1.8, 1.8], [2.1, 2.1, 2.1, 2.2, 2.2]],
-    [[-1.4, -1.2, -0.7, 0.2, 0.9], [-1.4, -2.0, -2.2, -1.7, -1.0], [-1.5, -1.9, -1.8, -1.2, -0.4], [-3.4, -3.3, -2.8, -1.7, -0.9], [-2.7, -2.9, -2.7, -1.9, -1.1], [-3.3, -3.5, -3.0, -1.8, -0.7]],
-    [[-2.1, -2.4, -2.7, -2.9, -2.9], [-1.0, -1.9, -3.1, -3.8, -3.8], [-0.4, -1.4, -2.5, -3.4, -3.5], [-1.5, -2.1, -3.0, -3.8, -3.9], [-3.1, -3.7, -4.5, -4.8, -4.7], [-2.7, -3.3, -4.0, -4.5, -4.2]],
-    [[3.2, 2.8, 2.1, 1.2, 0.6], [2.4, 1.6, 0.6, -0.6, -1.3], [2.3, 1.9, 1.2, 0.2, -0.5], [1.0, 0.8, 0.3, -0.3, -0.7], [1.1, 0.7, 0.0, -0.9, -1.5], [1.8, 1.5, 0.8, -0.1, -0.6]],
-    // the neutral tone after a pause (8 cases) is its median over all contexts
-    [[-1.6, -1.9, -2.2, -2.4, -2.5], [0.0, -0.5, -1.0, -1.4, -1.7], [-0.2, -0.4, -0.8, -0.9, -0.9], [-3.5, -3.3, -3.3, -3.1, -2.9], [-2.8, -3.1, -3.4, -3.6, -3.5], [-1.4, -1.7, -1.9, -2.0, -2.0]],
-];
-/// A phrase's last syllable, by its tone: about 2 semitones lower, longer, and a third tone that
-/// doesn't rise again (21, not the citation form's 214)
-const TONE_FINAL_ST: [[f64; 5]; 5] = [
-    [-0.3, -0.4, -0.4, -0.2, 0.3],
-    [-4.4, -5.1, -4.8, -3.4, -1.9],
-    [-2.6, -3.6, -4.6, -4.7, -4.3],
-    [0.2, -0.8, -2.3, -3.2, -2.8],
-    [-2.7, -3.3, -3.8, -3.5, -2.8],
-];
-
-/// A Mandarin tone (1-4, 5 neutral) as semitones at five even shares of its rhyme ([`TONE_ST`]).
-pub fn tone_contour(tone: u8, prev: Option<u8>, phrase_end: bool) -> [f64; 5] {
-    let t = (tone.clamp(1, 5) - 1) as usize;
-    if phrase_end {
-        TONE_FINAL_ST[t]
-    } else {
-        TONE_ST[t][prev.map_or(0, |p| p.clamp(1, 5) as usize)]
+/// A Mandarin tone as (share of the rhyme, Chao level) points: 1 high level (55), 2 rising (35),
+/// 3 low (21; dipping and rising, 214, at a phrase's end), 4 high falling (51), and the neutral
+/// tone a short level that follows the tone before it (after 1 low-mid, after 3 higher).
+pub fn tone_contour(tone: u8, prev: Option<u8>, phrase_end: bool) -> &'static [(f64, f64)] {
+    match tone {
+        1 => &[(0.0, 5.0), (1.0, 5.0)],
+        2 => &[(0.0, 3.0), (0.3, 2.8), (1.0, 5.0)],
+        3 if phrase_end => &[(0.0, 2.0), (0.45, 1.0), (1.0, 4.0)],
+        3 => &[(0.0, 2.0), (0.6, 1.0), (1.0, 1.0)],
+        4 => &[(0.0, 5.0), (0.15, 5.0), (1.0, 1.0)],
+        _ => match prev {
+            Some(1) => &[(0.0, 2.5), (1.0, 2.0)],
+            Some(2) => &[(0.0, 3.0), (1.0, 2.5)],
+            Some(3) => &[(0.0, 4.0), (1.0, 4.0)],
+            Some(4) => &[(0.0, 1.5), (1.0, 1.0)],
+            _ => &[(0.0, 2.5), (1.0, 2.5)],
+        },
     }
 }
 
 /// Pitch gestures drawing `contour` over a rhyme from `a` to `b` around `hz`, the first level held
 /// from the syllable's `start`: one gesture per point, each fading into the next (raised-cosine
 /// ramps sum to one).
-fn tone_gestures(contour: &[f64; 5], hz: f64, start: f64, a: f64, b: f64, out: &mut Vec<Gesture>) {
+fn tone_gestures(contour: &[(f64, f64)], hz: f64, start: f64, a: f64, b: f64, out: &mut Vec<Gesture>) {
     let d = js_max(0.02, b - a);
-    let at = |k: usize| a + k as f64 / (contour.len() - 1) as f64 * d;
-    for (k, &st) in contour.iter().enumerate() {
+    let at = |k: usize| a + contour[k].0 * d;
+    for (k, &(_, level)) in contour.iter().enumerate() {
         let t = at(k);
         let ramp_in = if k == 0 { 0.03 } else { t - at(k - 1) };
         let ramp_out = if k + 1 < contour.len() { at(k + 1) - t } else { 0.03 };
         let t0 = if k == 0 { js_min(start, t) } else { t };
-        let hz = hz * crate::math::pow(2.0, st / 12.0);
+        let hz = hz * crate::math::pow(2.0, chao_st(level) / 12.0);
         out.push(Gesture::new(t0, t, js_max(0.005, ramp_in), js_max(0.005, ramp_out), 6.0, one(ControlKey::F0, hz)).label("tone"));
     }
 }
