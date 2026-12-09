@@ -26,12 +26,14 @@ describe("Mandarin speech", () => {
     const phrases = mandarinPhrases("妈，麻，马，骂。");
     const plan = planPhrases(phrases, { body: male, t0: 0, f0: 110 });
     const tone = plan.gestures.filter((g) => g.label === "tone").map((g) => g.targets.f0 as number);
-    // 妈 level, 麻 rising, 马 dipping, 骂 falling: 2 + 3 + 3 + 3 points
-    expect(tone.length).toBe(11);
-    expect(tone[0]).toBeCloseTo(tone[1]);
-    expect(tone[4]).toBeGreaterThan(tone[2]);
-    expect(tone[6]).toBeLessThan(tone[5]);
-    expect(tone[10]).toBeLessThan(tone[8] / 1.5);
+    // five points through each rhyme, each the end of its phrase (the speakers' sizes, THCHS-30):
+    // 妈 level, 麻 rising about 3 semitones, 马 low and falling, 骂 falling about 3
+    expect(tone.length).toBe(20);
+    expect(Math.abs(Math.log2(tone[4] / tone[0]) * 12)).toBeLessThan(1);
+    expect(Math.log2(tone[9] / tone[6]) * 12).toBeGreaterThan(2);
+    expect(tone[13]).toBeLessThan(tone[10]);
+    expect(Math.max(...tone.slice(10, 15))).toBeLessThan(Math.min(...tone.slice(0, 5)));
+    expect(Math.log2(tone[15] / tone[18]) * 12).toBeGreaterThan(2.5);
     expect(wordSpans(phrases, plan).map((w) => w.text)).toEqual(["妈", "麻", "马", "骂"]);
   });
 });
