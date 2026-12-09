@@ -124,6 +124,8 @@ export const useSing = create<SingState>((set, get) => ({
     // the other language's opening words give way to this one's
     const lyrics = s.lyrics === DEFAULT_LYRICS_OF[s.lang] ? DEFAULT_LYRICS_OF[lang] : s.lyrics;
     set({ lang, lyrics, syllables: lyricsToSyllables(lyrics, lang), cursor: 0 });
+    // ZH swaps in Han lyrics: read without the lexicon they're no syllables until it loads
+    if (hasHan(lyrics) && !zh.loaded) ensureDictionary();
   },
   setCursor: (i) => {
     const index = Math.max(0, Math.min(i, Math.max(0, get().syllables.length - 1)));
