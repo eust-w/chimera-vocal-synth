@@ -74,3 +74,13 @@ fn sandhi_and_neutral_tones_reach_the_vowels() {
     assert_eq!(p[0].words, ["nǐ", "hǎo", "ma5"]);
     assert_eq!(p[0].intonation, chimera::phonetics::Intonation::Question);
 }
+
+/// y- and w- are a spoken syllable's onset. Folded into the vowel (as singing keeps them), 叶 月 外
+/// 物 一 ran on from the vowel before and SenseVoice heard nothing there, in 50-100 % of their
+/// THCHS-30 sentences.
+#[test]
+fn y_and_w_start_a_spoken_syllable() {
+    let ph = phrases("yè yuè wài wù yī yǒu");
+    let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
+    assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠"]);
+}
