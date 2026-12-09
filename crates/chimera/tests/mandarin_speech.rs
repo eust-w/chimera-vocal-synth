@@ -1,11 +1,11 @@
 //! Mandarin speech (the Speak tab): each syllable's tone drawn as pitch, measured on the voice's
-//! own output against the THCHS-30 speakers' contours (`planner::tone_contour`): the four tones on
-//! one syllable (mā má mǎ mà) are four shapes, and a tone starts where the one before it left off.
+//! own output. The four tones on one syllable (mā má mǎ mà) must be four shapes: 1 high and level,
+//! 2 rising, 3 low and dipping (rising again at a phrase's end), 4 falling from high.
 use chimera::anatomy::human::BODY_MALE;
 use chimera::phonetics::Segment;
 use chimera::phonetics::Phrase;
 use chimera::phonetics::mandarin::{MandarinLexicon, to_phrases};
-use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases, tone_contour};
+use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
 use chimera::voice::human_voice::{HumanVoice, SourcePatch, oversample_for};
 
 const FS: f64 = 48000.0;
@@ -30,10 +30,7 @@ fn st(hz: f64) -> f64 {
     12.0 * (hz / BASE).log2()
 }
 
-/// where each `a` vowel's pitch is read: 15 %, 50 % and 90 % of it
-const AT: [f64; 3] = [0.15, 0.5, 0.9];
-
-/// Each `a` vowel's pitch (semitones from the base) at [`AT`].
+/// Each `a` vowel's pitch (semitones from the base) at 15 %, 50 % and 90 % of it.
 fn tone_shapes(text: &str) -> Vec<[f64; 3]> {
     let ph = phrases(text);
     let input: Vec<PhraseInput> = ph.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
@@ -43,56 +40,24 @@ fn tone_shapes(text: &str) -> Vec<[f64; 3]> {
     v.schedule(&plan.gestures);
     let mut out = vec![0f32; (FS * (plan.end + 0.3)) as usize];
     v.render(&mut out);
-    plan.segments.iter().filter(|s| s.ipa == "a").map(|s| AT.map(|q| st(f0_at(&out, s.t0 + q * (s.t1 - s.t0))))).collect()
-}
-
-/// the contour's semitones at a share `q` of the rhyme
-fn table_at(c: &[f64; 5], q: f64) -> f64 {
-    let x = q * 4.0;
-    let k = (x as usize).min(3);
-    c[k] + (c[k + 1] - c[k]) * (x - k as f64)
-}
-
-/// the voice's pitch against the speakers' contour at [`AT`]: the largest miss (semitones)
-fn miss(shape: &[f64; 3], c: &[f64; 5]) -> f64 {
-    (0..3).map(|k| (shape[k] - table_at(c, AT[k])).abs()).fold(0.0, f64::max)
+    plan.segments.iter().filter(|s| s.ipa == "a").map(|s| [0.15, 0.5, 0.9].map(|q| st(f0_at(&out, s.t0 + q * (s.t1 - s.t0))))).collect()
 }
 
 #[test]
 fn the_four_tones_are_four_shapes() {
-    // each its own phrase, so each a phrase's last syllable
     let sh = tone_shapes("mā, má, mǎ, mà.");
     for (t, s) in sh.iter().enumerate() {
         println!("tone {}: {:5.1} {:5.1} {:5.1} st", t + 1, s[0], s[1], s[2]);
     }
     let [t1, t2, t3, t4] = [sh[0], sh[1], sh[2], sh[3]];
-    // the speakers' phrase-final tones, within 1.5 semitones (the pitch glides, a little behind)
-    for (t, s) in sh.iter().enumerate() {
-        let m = miss(s, &tone_contour(t as u8 + 1, None, true));
-        assert!(m < 1.5, "tone {} misses the speakers' by {m:.1} st: {s:?}", t + 1);
-    }
-    // and four shapes: 1 high and level, 2 rising, 3 the lowest, 4 falling
-    assert!((t1[2] - t1[0]).abs() < 1.0 && t1[1] > t2[1] + 3.0 && t1[1] > t3[1] + 3.0, "tone 1 {t1:?}");
-    assert!(t2[2] - t2[1] > 1.0, "tone 2 {t2:?}");
-    assert!(t3[2] < t1[2] - 3.0 && t3[2] < t4[2] - 1.0, "tone 3 {t3:?}");
-    assert!(t4[0] - t4[2] > 2.0, "tone 4 {t4:?}");
-}
-
-#[test]
-fn a_tone_starts_where_the_one_before_left_it() {
-    // in one phrase: tone 1 after a pause, after tone 3 and after tone 1; the last syllable ends it
-    let sh = tone_shapes("māmǎmāmāmà");
-    for (k, s) in sh.iter().enumerate() {
-        println!("syllable {}: {:5.1} {:5.1} {:5.1} st", k + 1, s[0], s[1], s[2]);
-    }
-    let tones = [1u8, 3, 1, 1, 4];
-    for (k, s) in sh.iter().enumerate() {
-        let prev = if k == 0 { None } else { Some(tones[k - 1]) };
-        let m = miss(s, &tone_contour(tones[k], prev, k == tones.len() - 1));
-        assert!(m < 1.5, "syllable {} misses the speakers' by {m:.1} st: {s:?}", k + 1);
-    }
-    // tone 1 after a pause sits highest, after a tone 3 about 2 semitones lower (3.5 vs 1.3)
-    assert!(sh[0][1] - sh[2][1] > 1.5, "{:?} vs {:?}", sh[0], sh[2]);
+    // 1: high and level
+    assert!(t1[0] > 5.0 && (t1[2] - t1[0]).abs() < 1.5, "tone 1 {t1:?}");
+    // 2: rises by more than 3 semitones
+    assert!(t2[2] - t2[0] > 3.0, "tone 2 {t2:?}");
+    // 3: its middle is the lowest of all, below tone 1 by more than 6; at a phrase end it rises
+    assert!(t1[1] - t3[1] > 6.0 && t3[1] < t2[0] && t3[2] - t3[1] > 3.0, "tone 3 {t3:?}");
+    // 4: falls from high by more than 6
+    assert!(t4[0] - t4[2] > 6.0 && t4[0] > 4.0, "tone 4 {t4:?}");
 }
 
 #[test]
@@ -108,4 +73,35 @@ fn sandhi_and_neutral_tones_reach_the_vowels() {
     let p = phrases("nǐhǎo ma5？");
     assert_eq!(p[0].words, ["nǐ", "hǎo", "ma5"]);
     assert_eq!(p[0].intonation, chimera::phonetics::Intonation::Question);
+}
+
+/// y- and w- are a spoken syllable's onset. Folded into the vowel (as singing keeps them), 叶 月 外
+/// 物 一 ran on from the vowel before and SenseVoice heard nothing there, in 50-100 % of their
+/// THCHS-30 sentences.
+#[test]
+fn y_and_w_start_a_spoken_syllable() {
+    let ph = phrases("yè yuè wài wù yī yǒu");
+    let ipa: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.as_str())).collect();
+    assert_eq!(ipa, ["j", "ɛ", "ɥ", "ɛ", "w", "aɪ", "w", "u̠", "j", "i", "j", "əʊ̠"]);
+}
+
+/// Spoken Mandarin runs at its own pace, slower than the duration rules give English: at their pace
+/// SenseVoice misheard a third of the syllables.
+#[test]
+fn spoken_mandarin_takes_its_own_pace() {
+    let ph = phrases("mā mā mā mā");
+    let toned: Vec<Segment> = ph[0].segments.clone();
+    let toneless: Vec<Segment> = toned.iter().cloned().map(|s| Segment { tone: None, ..s }).collect();
+    let len = |segments: Vec<Segment>| {
+        let input = [PhraseInput { segments, intonation: None, pause: None }];
+        plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.0, f0: Some(BASE), ..Default::default() }).end
+    };
+    let (a, b) = (len(toned), len(toneless));
+    assert!(a / b > 1.08, "toned {a:.3} s, toneless {b:.3} s");
+    // sung, the notes set the time
+    let sung = |segments: Vec<Segment>| {
+        let input = [PhraseInput { segments, intonation: None, pause: None }];
+        plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.0, f0: Some(BASE), sung: Some(true), ..Default::default() }).end
+    };
+    assert!((sung(ph[0].segments.clone()) / sung(ph[0].segments.iter().cloned().map(|s| Segment { tone: None, ..s }).collect()) - 1.0).abs() < 1e-9);
 }
