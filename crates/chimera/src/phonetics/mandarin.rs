@@ -530,7 +530,14 @@ const NEUTRAL_INSIDE: &[&str] = &[
 ];
 
 /// A word → (spelling, numbered pinyin) per syllable; None if it carries no tone or isn't pinyin.
+/// The longest pinyin word read (letters). Splitting recurses once per syllable, so an unbroken
+/// 10,000-letter "mā mā mā…" token overflowed the wasm stack and trapped; no real word comes near.
+const MAX_PINYIN_WORD: usize = 64;
+
 fn parse_pinyin(word: &str) -> Option<Vec<(String, String)>> {
+    if word.chars().count() > MAX_PINYIN_WORD {
+        return None;
+    }
     // pieces end at a tone number or an apostrophe; each letter keeps its spelling and its mark
     let mut pieces: Vec<(Vec<(char, char, u8)>, Option<u8>)> = vec![(Vec::new(), None)];
     let mut toned = false;

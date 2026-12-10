@@ -15,6 +15,24 @@ use std::collections::BTreeMap;
 /// the next stop or affricate. The release and early closure both cut into the nucleus.
 const BETWEEN_STOPS_MIN_MS: f64 = 100.0;
 
+/// Mandarin's own vowels (tone-marked nuclei only, so plain IPA input keeps the table above): ɤ (e:
+/// 的 了 这) as the mid vowels, ou as oʊ, the apical vowels (是 四) as i, er as ɝ (er4 as a), a rising
+/// final (glide + vowel: 家 话 学 火) as the two-vowel nuclei, the three-vowel ones as aɪ. Not in the
+/// table, they fell back to 80 ms, a third of a; 火's vowel was 74 ms where 老's was 204, and
+/// SenseVoice heard 火 黄 说 as 果 光 都 and 家 as 机.
+fn mandarin_table(ipa: &str) -> Option<(f64, f64)> {
+    Some(match ipa {
+        "ɤ" => (190.0, 70.0),
+        "əʊ̠" => (220.0, 80.0),
+        "ɿ" | "ʅ" => (155.0, 55.0),
+        "əɝ" => (180.0, 80.0),
+        "aɝ" => (230.0, 80.0),
+        "ia" | "iɛ" | "iɑ" | "iʊ̠" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "yɛ" => (230.0, 120.0),
+        "iaʊ̠" | "iəʊ̠" | "u̠aɪ" | "u̠eɪ" => (250.0, 150.0),
+        _ => return None,
+    })
+}
+
 /// Klatt's inherent / minimum durations (ms).
 fn table(ipa: &str) -> Option<(f64, f64)> {
     Some(match ipa {
@@ -54,18 +72,6 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
         "ɯ" => (135.0, 40.0),
-        // Mandarin's own vowels, as long as their nearest neighbours here: ɤ (e: 的 了 这) as the mid
-        // vowels, ou as oʊ, the apical vowels (是 四) as i, er as ɝ (er4 as a), a rising final (glide
-        // + vowel: 家 话 学 火) as the two-vowel nuclei below, and the three-vowel ones as aɪ. Not in the
-        // table, they fell back to 80 ms, a third of a; 火's vowel was 74 ms where 老's was 204, and
-        // SenseVoice heard 火 黄 说 as 果 光 都 and 家 as 机
-        "ɤ" => (190.0, 70.0),
-        "əʊ̠" => (220.0, 80.0),
-        "ɿ" | "ʅ" => (155.0, 55.0),
-        "əɝ" => (180.0, 80.0),
-        "aɝ" => (230.0, 80.0),
-        "ia" | "iɛ" | "iɑ" | "iʊ̠" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "yɛ" => (230.0, 120.0),
-        "iaʊ̠" | "iəʊ̠" | "u̠aɪ" | "u̠eɪ" => (250.0, 150.0),
         // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "oi" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
         // consonants
@@ -109,6 +115,11 @@ const NUCLEUS_VOWEL_MIN: f64 = 0.04;
 /// Klatt's inherent and minimum duration (ms) of a phoneme, if the table has it.
 pub fn inherent_ms(ipa: &str) -> Option<(f64, f64)> {
     table(ipa)
+}
+
+/// The same for a tone-marked Mandarin nucleus: Mandarin's own vowels first, then the shared table.
+pub fn mandarin_inherent_ms(ipa: &str) -> Option<(f64, f64)> {
+    mandarin_table(ipa).or_else(|| table(ipa))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -162,7 +173,7 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
                 return d;
             }
             let fallback = inf[i].dur.unwrap_or(0.08);
-            let (inh0, min0) = table(&s.ipa).unwrap_or((1000.0 * fallback, 600.0 * fallback));
+            let (inh0, min0) = s.tone.and_then(|_| mandarin_table(&s.ipa)).or_else(|| table(&s.ipa)).unwrap_or((1000.0 * fallback, 600.0 * fallback));
             let (inh, mut min, mut p) = (inh0, min0, 1.0f64);
             if inf[i].vowel {
                 let stress = s.stress.unwrap_or(0);

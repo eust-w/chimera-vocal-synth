@@ -95,7 +95,7 @@ fn every_mandarin_vowel_has_a_duration() {
                 jiāng bīng jiōng guā duō guāi duī duān dūn guāng wēng juē juān jūn zī zhī èr de5 \
                 yā yē yuē wā wō wāi wēi yōu yāo yī wū yū yīn yíng yuán yún yōng yáng wáng wén";
     let ph = phrases(text);
-    let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::inherent_ms(v).is_none()).collect();
+    let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::mandarin_inherent_ms(v).is_none()).collect();
     assert!(missing.is_empty(), "no duration: {missing:?}");
 }
 
@@ -130,4 +130,22 @@ fn a_diphthong_at_a_phrase_end_still_ends_it() {
     assert!(end - mid > 3.0, "好。 {mid:.1} → {end:.1} st: no final rise");
     let (qmid, _) = rhyme("hǎo?");
     assert!(qmid - mid > 1.0, "好？ {qmid:.1} st against 好。 {mid:.1}: not raised");
+}
+
+/// Mandarin's own vowel durations are for tone-marked nuclei only: plain IPA with the same symbols
+/// keeps the shared table (the fallback 80 ms), so existing IPA Speak input is unchanged.
+#[test]
+fn mandarin_vowel_durations_stay_out_of_the_shared_table() {
+    for v in ["ɤ", "ɿ", "ʅ", "əʊ̠", "ia", "u̠a", "iaʊ̠"] {
+        assert!(chimera::phonetics::durations::inherent_ms(v).is_none(), "{v} leaked into the shared table");
+        assert!(chimera::phonetics::durations::mandarin_inherent_ms(v).is_some(), "{v} missing");
+    }
+}
+
+/// A huge unbroken pinyin-looking token must not recurse once per syllable (it trapped the wasm
+/// build): it is simply not pinyin.
+#[test]
+fn a_very_long_pinyin_token_is_not_split() {
+    let ph = phrases(&"mā".repeat(10_000));
+    assert!(ph.iter().all(|p| p.segments.iter().all(|s| s.tone.is_none())));
 }
