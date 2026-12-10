@@ -1,0 +1,21 @@
+# The voice-fit render driver: renders Mandarin text through CHIMERA's own planner and voice with
+# the settings a fit proposes. A standalone crate (empty [workspace]) so it builds apart from the
+# repo's workspace, with its own target dir: CARGO_TARGET_DIR=/tmp/voice-fit-target.
+[package]
+name = "voice-fit-driver"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+chimera = { path = "../../../crates/chimera" }
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
