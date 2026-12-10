@@ -156,6 +156,41 @@ describe("musicxml-to-notes", () => {
     expect(JSON.parse(ok.out).lyrics).toBe("one");
   });
 
+  test("markup the reader must not be fooled by: processing instructions, split or quoted direction text, double-decoded references, literal text", () => {
+    const words = (...w: string[]) => `<direction><direction-type>${w.map((x) => `<words>${x}</words>`).join("")}</direction-type></direction>`;
+    const one = (lyric = "one") => note("C", 4, [["single", lyric]]);
+    // a processing instruction is not a comment opener: the measure after it is sung
+    const pi = run(score([one(), `<?editor <!-- ?>${note("D", 4, [["single", "two"]])}`, `<!-- a real comment -->${note("E", 4, [["single", "three"]])}`]));
+    expect(pi.code).toBe(0);
+    expect(JSON.parse(pi.out)).toMatchObject({ lyrics: "one two three" });
+    expect(JSON.parse(pi.out).notes.map((n: number[]) => n[0])).toEqual([60, 62, 64]);
+    // text jumps the tag scan used to miss
+    for (const [mark, said] of [
+      [words("Da ", "Capo"), '"Da Capo"'],
+      [`<direction><direction-type><words>Fine</words ></direction-type></direction>`, '"Fine"'],
+      [`<direction><direction-type><words font-family="A > B">Fine</words></direction-type></direction>`, '"Fine"'],
+    ] as const) {
+      const r = run(score([one(), `${mark}${note("D", 4, [["single", "two"]])}`]));
+      expect(r.code, mark).toBe(1);
+      expect(r.err).toContain(`measure 2: ${said}: D.C., D.S., To Coda and Fine jumps are not supported`);
+    }
+    const sound = run(score([one(), `<direction><sound segno="A > B"/></direction>${note("D", 4, [["single", "two"]])}`]));
+    expect(sound.code).toBe(1);
+    expect(sound.err).toContain("not supported");
+    // a reference is decoded once: `&#38;lt;` is the text `&lt;`, as `&amp;lt;` is
+    for (const text of ["we&#38;lt;", "we&amp;lt;"]) {
+      const r = run(score([note("C", 4, [["single", text]])]));
+      expect(r.code, text).toBe(0);
+      expect(JSON.parse(r.out).lyrics).toBe("welt");
+    }
+    // text that only mentions a jump or a sign is sung
+    for (const mark of [words("<![CDATA[Example: <segno/>]]>"), words("Ode to Coda")]) {
+      const r = run(score([`${mark}${one()}`]));
+      expect(r.code, mark).toBe(0);
+      expect(JSON.parse(r.out).lyrics).toBe("one");
+    }
+  });
+
   test("a huge repeat count stops the tool instead of growing until memory runs out", () => {
     const r = run(
       score([

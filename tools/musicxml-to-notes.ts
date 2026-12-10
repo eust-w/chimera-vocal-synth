@@ -35,9 +35,12 @@ const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11
 /** the most measures a form may play once written out: a few hours of song, and a stop for a
  *  repeat count like 2000000000 that would otherwise grow the play order until memory runs out */
 const MAX_PLAYED = 10_000;
-/** a `<words>` direction that is a jump: D.C., D.C, DC, D.S. (alone, or before "al ..." or a parenthetical, so "DC Choir" is not one), Da Capo, Dal Segno, To Coda, al Coda, al
- *  Fine, or Fine or Coda on its own (a "(2nd time)" after it allowed) */
-const JUMP_WORDS = /^\s*D\s*\.?\s*[CS]\s*\.?\s*(?:al\b.*|\([^)]*\))?\s*$|\bDa\s+Capo\b|\bDal\s+Segno\b|\b(?:To|al)\s+Coda\b|\bal\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
+/** the text of a direction that is a jump: D.C., D.C, DC, D.S. (alone, or before "al ..." or a parenthetical, so "DC Choir" is not one), or
+ *  one that begins with Da Capo, Dal Segno, To Coda, al Coda or al Fine ("Ode to Coda" is not one), or Fine or Coda on its own (a "(2nd time)" after it allowed) */
+const JUMP_WORDS = /^\s*D\s*\.?\s*[CS]\s*\.?\s*(?:al\b.*|\([^)]*\))?\s*$|^\s*(?:Da\s+Capo|Dal\s+Segno)\b|^\s*(?:To|al)\s+Coda\b|^\s*al\s+Fine\b|^\s*(?:Fine|Coda)\s*[.!]?\s*(?:\([^)]*\))?\s*$/i;
+
+/** the inside of a start tag after its name: quoted attribute values may hold `>` */
+const TAG_REST = String.raw`(?:"[^"]*"|'[^']*'|[^>"'])*`;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -46,7 +49,7 @@ function fail(msg: string): never {
 
 /** the text of the first `<tag>` in `xml`, or null */
 function tag(xml: string, name: string): string | null {
-  const m = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
+  const m = xml.match(new RegExp(`<${name}(?:\\s${TAG_REST})?>([\\s\\S]*?)</${name}\\s*>`));
   return m ? m[1].trim() : null;
 }
 
@@ -60,18 +63,18 @@ function printable(s: string): string {
   return s.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 }
 
-/** text from the score, unescaped and printable; a no-break space is a space */
+const NAMED_ENTITIES: Record<string, string> = { nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
+/** text from the score, unescaped and printable; a no-break space is a space. Every reference is
+ *  decoded once, so `&#38;lt;` is the text `&lt;` */
 function unescape(s: string): string {
-  return printable(s.replace(/&#(?:(\d+)|x([0-9a-fA-F]+));/g, (m, dec?: string, hex?: string) => {
-    const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
-    return cp === 0xa0 ? " " : cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : m;
-  }))
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+  return printable(
+    s.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(nbsp|lt|gt|quot|apos|amp));/g, (m, dec?: string, hex?: string, name?: string) => {
+      if (name) return NAMED_ENTITIES[name];
+      const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
+      return cp === 0xa0 ? " " : cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : m;
+    }),
+  );
 }
 
 /** the text of a `<words>` body: CDATA sections as written, the rest unescaped */
@@ -79,8 +82,7 @@ function directionText(raw: string): string {
   return raw
     .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
     .map((part) => (part.startsWith("<![CDATA[") ? printable(part.slice(9, -3)) : unescape(part)))
-    .join("")
-    .trim();
+    .join("");
 }
 
 /** a start tag's attributes, whatever their order or quotes (`number="1" type="start"` or
@@ -91,7 +93,7 @@ function attrsOf(s: string): Record<string, string> {
 
 /** the attributes of each `<name …>` in `xml`, in document order */
 function attrs(xml: string, name: string): Record<string, string>[] {
-  return [...xml.matchAll(new RegExp(`<${name}(\\s[^>]*)?>`, "g"))].map((m) => attrsOf(m[1] ?? ""));
+  return [...xml.matchAll(new RegExp(`<${name}(\\s${TAG_REST})?>`, "g"))].map((m) => attrsOf(m[1] ?? ""));
 }
 
 async function readScore(path: string): Promise<string> {
@@ -130,16 +132,18 @@ const spell = new Map(
 const [path, partId] = args;
 if (!path) fail("usage: bun tools/musicxml-to-notes.ts <score.mxl|score.musicxml> [part-id] [--bpm N] [--out part.json] [--spell ba=bah,...]");
 
-// comments never sound: a commented-out direction or sign is not a jump (a `<!--` inside CDATA is text)
-const xml = (await readScore(path)).replace(/(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->/g, (_m, cdata?: string) => cdata ?? "");
-const parts = [...xml.matchAll(/<score-part(\s[^>]*)?>([\s\S]*?)<\/score-part>/g)].map((m) => ({ id: attrsOf(m[1] ?? "").id, name: unescape(tag(m[2], "part-name") ?? "") }));
+// comments and processing instructions never sound: a commented-out direction or sign is not a
+// jump. Whichever of `<!--`, `<?` and `<![CDATA[` opens first wins, so a `<!--` inside CDATA or
+// inside a processing instruction is text
+const xml = (await readScore(path)).replace(/(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, (_m, cdata?: string) => cdata ?? "");
+const parts = [...xml.matchAll(new RegExp(`<score-part(\\s${TAG_REST})?>([\\s\\S]*?)</score-part\\s*>`, "g"))].map((m) => ({ id: attrsOf(m[1] ?? "").id, name: unescape(tag(m[2], "part-name") ?? "") }));
 
 if (!partId) {
   for (const p of parts) console.log(`${p.id}\t${p.name}`);
   process.exit(0);
 }
 
-const body = [...xml.matchAll(/<part(\s[^>]*)?>([\s\S]*?)<\/part>/g)].find((m) => attrsOf(m[1] ?? "").id === partId)?.[2];
+const body = [...xml.matchAll(new RegExp(`<part(\\s${TAG_REST})?>([\\s\\S]*?)</part\\s*>`, "g"))].find((m) => attrsOf(m[1] ?? "").id === partId)?.[2];
 if (!body) fail(`no part ${partId}; the parts are: ${parts.map((p) => `${p.id} (${p.name})`).join(", ")}`);
 
 const tempos = attrs(xml, "sound").flatMap((a) => (a.tempo ? [a.tempo] : []));
@@ -154,12 +158,17 @@ const sung: Sung[] = [];
 let divisions = 0;
 let tieOpen = false;
 
-const measures = [...body.matchAll(/<measure(\s[^>]*)?>([\s\S]*?)<\/measure>/g)].map((m) => ({ number: attrsOf(m[1] ?? "").number ?? "?", xml: m[2] }));
+const measures = [...body.matchAll(new RegExp(`<measure(\\s${TAG_REST})?>([\\s\\S]*?)</measure\\s*>`, "g"))].map((m) => ({ number: attrsOf(m[1] ?? "").number ?? "?", xml: m[2] }));
 for (const m of measures) {
-  const marks = attrs(m.xml, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
-  const words = [...m.xml.matchAll(/<words(?:\s[^>]*)?>([\s\S]*?)<\/words>/g)].map((w) => directionText(w[1])).find((w) => JUMP_WORDS.test(w));
+  // elements and attributes are read outside CDATA, where a `<segno/>` is only text
+  const markup = m.xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const marks = attrs(markup, "sound").some((a) => "dacapo" in a || "dalsegno" in a || "tocoda" in a || "fine" in a || "segno" in a || "coda" in a);
+  // a direction's `<words>` read as one text: a score splits "Da Capo" over two of them
+  const words = [...m.xml.matchAll(new RegExp(`<direction-type${TAG_REST}>([\\s\\S]*?)</direction-type\\s*>`, "g"))]
+    .map((d) => [...d[1].matchAll(new RegExp(`<words${TAG_REST}>([\\s\\S]*?)</words\\s*>`, "g"))].map((w) => directionText(w[1])).join("").trim())
+    .find((w) => JUMP_WORDS.test(w));
   // what the message names: the text, or the sign (a playback mark names nothing more)
-  const named = words ? `"${words}": ` : has(m.xml, "segno") ? "a segno sign: " : has(m.xml, "coda") ? "a coda sign: " : marks ? "" : null;
+  const named = words ? `"${words}": ` : has(markup, "segno") ? "a segno sign: " : has(markup, "coda") ? "a coda sign: " : marks ? "" : null;
   if (named !== null) fail(`measure ${m.number}: ${named}D.C., D.S., To Coda and Fine jumps are not supported; write the jumps out in the score`);
 }
 
@@ -215,7 +224,7 @@ if (verses.size > passes) console.error(`warning: the part has ${verses.size} ly
 
 for (const { number: measure, xml: mxml, pass } of order) {
   // <attributes>, <note>, <backup> and <forward> in document order
-  for (const e of mxml.matchAll(/<(attributes|note|backup|forward)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
+  for (const e of mxml.matchAll(new RegExp(`<(attributes|note|backup|forward)\\b${TAG_REST}>([\\s\\S]*?)</\\1\\s*>`, "g"))) {
     const [, kind, x] = e;
     if (kind === "attributes") {
       const d = tag(x, "divisions");
@@ -244,7 +253,7 @@ for (const { number: measure, xml: mxml, pass } of order) {
     tieOpen = ties.has("start");
     notes.push([midi, beats]);
     // each pass through a repeat sings its own verse line when the score has one
-    const lyrics = [...x.matchAll(/<lyric(\s[^>]*)?>([\s\S]*?)<\/lyric>/g)];
+    const lyrics = [...x.matchAll(new RegExp(`<lyric(\\s${TAG_REST})?>([\\s\\S]*?)</lyric\\s*>`, "g"))];
     const lyric = (lyrics.find((l) => attrsOf(l[1] ?? "").number === String(pass)) ?? lyrics[0])?.[2] ?? null;
     if (lyric === null) {
       if (!sung.length) fail(`measure ${measure}: the first sung note has no lyric, so there is no vowel to hold`);
@@ -252,7 +261,7 @@ for (const { number: measure, xml: mxml, pass } of order) {
       continue;
     }
     // a lyric's text may be split around <elision>; join the pieces
-    const text = unescape([...lyric.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((t) => t[1]).join(""));
+    const text = unescape([...lyric.matchAll(new RegExp(`<text${TAG_REST}>([\\s\\S]*?)</text\\s*>`, "g"))].map((t) => t[1]).join(""));
     sung.push({ text, syllabic: tag(lyric, "syllabic") ?? "single", measure });
   }
 }
