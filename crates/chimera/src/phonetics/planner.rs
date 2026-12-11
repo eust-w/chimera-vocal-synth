@@ -650,7 +650,11 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 voiced_again = g.end();
                 gestures.push(g);
             } else {
-                gestures.push(Gesture::new(t0 - 0.015, t1 + 0.005, 0.03, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
+                // the folds close 5 ms after the constriction opens, on a 30 ms ramp: the voice
+                // comes back FRICATIVE_VOICE_LAG after it, an [h] in between. A front end's `vot`
+                // moves that by the difference
+                let end = t1 + 0.005 + s.vot.map_or(0.0, |v| v - FRICATIVE_VOICE_LAG);
+                gestures.push(Gesture::new(t0 - 0.015, js_max(t0 + 0.01, end), 0.03, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
             }
         } else if def.ipa == "ð" && def.manner == Manner::Stop {
             // apart behind the closure, so it is silent and the voice follows the release by 15-20 ms
@@ -972,6 +976,9 @@ fn place_rank(place: &str) -> Option<u8> {
 /// How much later a pre-placed closure behind another stop's closure is aimed (s): the time its
 /// shorter travel saves, so it seals as the front closure opens.
 const PLACED_CLOSURE_DELAY: f64 = 0.025;
+/// How long after a voiceless fricative's constriction opens the voice returns (s), measured on
+/// the renders (25-34 ms: Mandarin's `voice_lag`)
+pub const FRICATIVE_VOICE_LAG: f64 = 0.027;
 /// An aspirated stop's voice onset time when its front end doesn't say (English's), in seconds.
 const DEFAULT_VOT: f64 = 0.05;
 
