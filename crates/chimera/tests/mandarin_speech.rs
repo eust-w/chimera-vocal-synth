@@ -149,3 +149,38 @@ fn a_very_long_pinyin_token_is_not_split() {
     let ph = phrases(&"mā".repeat(10_000));
     assert!(ph.iter().all(|p| p.segments.iter().all(|s| s.tone.is_none())));
 }
+
+/// When the voice returns after `cons`'s span (s): the start of the first 20 ms (2.5 ms steps)
+/// whose autocorrelation peaks above 0.6 at 90-400 Hz
+fn voice_onset_after(text: &str, cons: &str) -> f64 {
+    let ph = phrases(text);
+    let input: Vec<PhraseInput> = ph.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
+    let plan = plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.3, f0: Some(BASE), ..Default::default() });
+    let mut v = HumanVoice::new(FS, BODY_MALE, oversample_for(FS));
+    v.set_source(&SourcePatch::f0(BASE));
+    v.schedule(&plan.gestures);
+    let mut out = vec![0f32; (FS * (plan.end + 0.3)) as usize];
+    v.render(&mut out);
+    let c = plan.segments.iter().find(|s| s.ipa == cons).unwrap();
+    let n = (0.02 * FS) as usize;
+    let voiced = |t: f64| {
+        let a = (t * FS) as usize;
+        let w: Vec<f64> = out[a..a + n].iter().map(|x| *x as f64).collect();
+        let e = w.iter().map(|x| x * x).sum::<f64>() + 1e-12;
+        let r = ((FS / 400.0) as usize..(FS / 90.0) as usize).map(|lag| (0..n - lag).map(|i| w[i] * w[i + lag]).sum::<f64>() / e).fold(f64::MIN, f64::max);
+        r > 0.6
+    };
+    (0..40).map(|k| c.t1 - 0.01 + k as f64 * 0.0025).find(|t| voiced(*t)).unwrap() - c.t1
+}
+
+/// 方 饭 were heard as 憨 汉: the lips opened on folds still apart, an [h] 10 dB louder than the
+/// [f], where THCHS-30's speakers' f runs level into the voice. The voice now comes 10 ms after the
+/// lips open. By this measure (a 20 ms window, so it reads late) it was 35 ms, as s's 40 still is.
+#[test]
+fn f_runs_into_its_vowel_with_no_h() {
+    for text in ["fā.", "fàn."] {
+        let f = voice_onset_after(text, "f");
+        assert!(f < 0.0275, "{text}: the voice returns {:.1} ms after f", 1000.0 * f);
+    }
+    assert!(voice_onset_after("sā.", "s") > 0.035, "s's voice onset moved");
+}

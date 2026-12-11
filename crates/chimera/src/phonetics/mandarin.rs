@@ -188,6 +188,16 @@ fn onset_dur(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
     }
 }
 
+/// The voice onset after f (s, from the constriction's opening; `Segment::vot`). With the planner's
+/// default (~27 ms) the lips opened on folds still apart, an [h] 10 dB louder than the [f] before
+/// it, and 方 饭 were heard as 憨 汉: THCHS-30's speakers' f runs level into the voice. s, sh and x
+/// are loud enough to cover theirs, so they keep the default.
+const F_VOT: f64 = 0.01;
+
+fn fricative_vot(ipa: &str) -> Option<f64> {
+    (ipa == "f").then_some(F_VOT)
+}
+
 /// Aspiration length of Mandarin's aspirated stops and affricates (s).
 const MANDARIN_VOT: f64 = 0.09;
 
@@ -214,8 +224,9 @@ fn voice_lag(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
         (_, Some(true)) => Some(MANDARIN_VOT),
         ("p" | "t" | "k", Some(false)) => Some(0.015),
         ("tɕ" | "tʂ" | "ts", Some(false)) => Some(0.018),
+        ("f", _) => Some(F_VOT),
         // h ([h] since it was [x]: its 27 ms kept, not measured again)
-        ("f" | "h" | "ʂ", _) => Some(0.027),
+        ("h" | "ʂ", _) => Some(0.027),
         ("s", _) => Some(0.034),
         _ => None,
     }
@@ -382,7 +393,7 @@ pub fn pinyin_syllable(py: &str, text: &str) -> Option<Syllable> {
     }
     if let Some((ipa, aspirated)) = initial(ini) {
         // Mandarin's aspirated stops and affricates aspirate for ~80-100 ms, longer than English's
-        let vot = (aspirated == Some(true)).then_some(MANDARIN_VOT);
+        let vot = if aspirated == Some(true) { Some(MANDARIN_VOT) } else { fricative_vot(ipa) };
         onset.push(Segment { aspirated, vot, dur: onset_dur(ipa, aspirated), ..Segment::new(ipa) });
     }
     onset.extend(glide.iter().map(|g| Segment::new(g)));
