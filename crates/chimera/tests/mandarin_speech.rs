@@ -184,3 +184,39 @@ fn f_runs_into_its_vowel_with_no_h() {
     }
     assert!(voice_onset_after("sā.", "s") > 0.035, "s's voice onset moved");
 }
+
+/// `text` said by the male voice: the samples, and each planned segment's (ipa, t0, t1)
+fn say_male(text: &str) -> (Vec<f32>, Vec<(String, f64, f64)>) {
+    let ph = phrases(text);
+    let input: Vec<PhraseInput> = ph.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
+    let plan = plan_phrases(&input, &PlanOptions { body: "male".into(), t0: 0.3, f0: Some(BASE), ..Default::default() });
+    let mut v = HumanVoice::new(FS, BODY_MALE, oversample_for(FS));
+    v.set_source(&SourcePatch::f0(BASE));
+    v.schedule(&plan.gestures);
+    let mut out = vec![0f32; (FS * (plan.end + 0.3)) as usize];
+    v.render(&mut out);
+    (out, plan.segments.iter().map(|s| (s.ipa.clone(), s.t0, s.t1)).collect())
+}
+
+/// The level (dB) of the 30 ms before `text`'s f against the middle 60 % of the vowel before it
+fn before_f_re_vowel(text: &str) -> f64 {
+    let (out, segs) = say_male(text);
+    let i = segs.iter().position(|s| s.0 == "f").unwrap();
+    let (&(_, t0, _), &(_, v0, v1)) = (&segs[i], &segs[i - 1]);
+    let db = |a: f64, b: f64| {
+        let (a, b) = ((a * FS) as usize, (b * FS) as usize);
+        10.0 * (out[a..b].iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / (b - a) as f64).log10()
+    };
+    db(t0 - 0.03, t0) - db(v0 + 0.2 * (v1 - v0), v1 - 0.2 * (v1 - v0))
+}
+
+/// 走访 and 一饭 were heard as 则喊 and 一汉: the folds opened 15 ms before the f's span, before the
+/// lip reached the teeth, so the voice died ~40 ms early into an open tract, an [h]. THCHS-30's
+/// speakers voice on into their f (30-35 ms, MFA). The folds now open as the f forms.
+#[test]
+fn the_voice_runs_up_to_f() {
+    for text in ["zǒu fǎng.", "yí fàn."] {
+        let d = before_f_re_vowel(text);
+        assert!(d > -6.0, "{text}: the 30 ms before the f are {d:.1} dB under the vowel");
+    }
+}
