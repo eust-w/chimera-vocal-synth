@@ -186,6 +186,12 @@ export function mandarinPhrases(text: string): Phrase[] {
   return call("zhPhrases", { text });
 }
 
+/** Whether Speak reads `text` as Mandarin: it has Han characters or a word of toned pinyin (routed by
+ *  script, as Sing reads lyrics; the language chips only say what plain Latin script is). */
+export function isMandarinText(text: string): boolean {
+  return call("zhText", { text });
+}
+
 // ------------------------------------------------------------------ planning
 
 export interface PlanOptions {

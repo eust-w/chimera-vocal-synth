@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyMix } from "../wasm/types.ts";
-import { EnglishG2P, MandarinLexicon, finnishPhrases, hasHan, mandarinPhrases, turkishPhrases, type Lang, type Phrase } from "../wasm/engine.ts";
+import { EnglishG2P, MandarinLexicon, finnishPhrases, hasHan, isMandarinText, mandarinPhrases, turkishPhrases, type Lang, type Phrase } from "../wasm/engine.ts";
 import { tokenizeIpa } from "../wasm/engine.ts";
 import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
 import { engine } from "../audio/AudioEngine.ts";
@@ -91,17 +91,20 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
   return current;
 }
 
-/** Say text: IPA, or words read as `lang` (English unless said). */
+/** Say text: IPA, Mandarin when it has Han characters or toned pinyin (whatever `lang` says), or
+ *  words read as `lang` (English unless said). */
 export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }): Promise<SpokenPlan | null> {
   if (!text.trim()) return null;
   let phrases: Phrase[];
+  const mandarin = !o.ipa && isMandarinText(text);
   if (o.ipa) phrases = ipaToPhrases(text);
-  else if (o.lang === "tr") phrases = turkishPhrases(text);
-  else if (o.lang === "fi") phrases = finnishPhrases(text);
-  else if (o.lang === "zh") {
+  else if (mandarin) {
+    // routed by script, as Sing reads lyrics: its Latin words and numbers are English speech
     await Promise.all([g2p.load().catch(() => {}), hasHan(text) ? zh.load().catch(() => {}) : null]);
     phrases = mandarinPhrases(text);
-  } else {
+  } else if (o.lang === "tr") phrases = turkishPhrases(text);
+  else if (o.lang === "fi") phrases = finnishPhrases(text);
+  else {
     try {
       await g2p.load();
     } catch {
@@ -110,7 +113,7 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; bo
     phrases = g2p.toPhrases(text);
   }
   if (!phrases.length) return null;
-  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (o.lang ?? "en") === "en" });
+  return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (!mandarin && (o.lang ?? "en") === "en") });
 }
 
 export function stopSpeaking(): void {

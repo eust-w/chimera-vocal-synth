@@ -75,11 +75,16 @@ pub struct Segment {
     /// before ğ, "dağ" [daː]); None: as they give. An explicit `dur` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
-    /// a Mandarin syllable's lexical tone (1-4, 5 neutral), on its vowel: speech draws it as a
-    /// pitch contour over the syllable's voiced rhyme (to its `word_end`) instead of the intonation's
-    /// accents. None: no tone
+    /// a lexical pitch contour on a syllable's vowel, as (share of the syllable's voiced rhyme,
+    /// semitones from the speaker's base pitch) points: speech draws it over the rhyme (to its
+    /// `word_end`), starting with the syllable's onset, instead of the intonation's accents. The
+    /// front end that knows the tones sets it (Mandarin: `mandarin::tone_pitch`). None: intonation
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tone: Option<u8>,
+    pub pitch: Option<Vec<[f64; 2]>>,
+    /// Klatt's inherent and minimum durations (ms) for a sound the shared table doesn't know, set by
+    /// its front end (Mandarin's own vowels). None: the shared table
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherent_ms: Option<[f64; 2]>,
 }
 
 impl Segment {

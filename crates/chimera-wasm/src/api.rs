@@ -142,6 +142,8 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
         "fiPhrases" => to_json(&finnish::to_phrases(&arg::<String>(req, "text")?)),
         // Mandarin speech: Han characters once the lexicon is loaded, toned pinyin, English words
         "zhPhrases" => to_json(&chimera::phonetics::mandarin::to_phrases(&arg::<String>(req, "text")?, &st.g2p, &st.mandarin)),
+        // Speak reads text with Han characters or toned pinyin as Mandarin, whatever the language chip
+        "zhText" => to_json(&chimera::phonetics::mandarin::is_mandarin_text(&arg::<String>(req, "text")?)),
         // ---------------------------------------------------------------- creatures
         "creaturePreview" => {
             let id: String = arg(req, "id")?;

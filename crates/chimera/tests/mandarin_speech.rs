@@ -3,8 +3,8 @@
 //! 2 rising, 3 low and dipping (rising again at a phrase's end), 4 falling from high.
 use chimera::anatomy::human::BODY_MALE;
 use chimera::phonetics::Segment;
-use chimera::phonetics::english::Phrase;
-use chimera::phonetics::mandarin::{MandarinLexicon, to_phrases};
+use chimera::phonetics::english::{EnglishG2P, Phrase};
+use chimera::phonetics::mandarin::{MandarinLexicon, to_phrases, tone_pitch};
 use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
 use chimera::voice::human_voice::{HumanVoice, SourcePatch, oversample_for};
 
@@ -12,7 +12,18 @@ const FS: f64 = 48000.0;
 const BASE: f64 = 110.0;
 
 fn phrases(text: &str) -> Vec<Phrase> {
-    to_phrases(text, &|_: &str, _: bool| Vec::<Segment>::new(), &MandarinLexicon::new())
+    to_phrases(text, &EnglishG2P::new(), &MandarinLexicon::new())
+}
+
+/// The tone a syllable's pitch contour draws (`tone_pitch`), or None for an untoned segment
+fn tone_of(s: &Segment) -> Option<u8> {
+    let p = s.pitch.as_ref()?;
+    (1..=5).find(|&t| [None, Some(1), Some(2), Some(3), Some(4)].iter().any(|&prev| [false, true].iter().any(|&end| tone_pitch(t, prev, end) == *p)))
+}
+
+/// Each phrase's tones, in order
+fn tones(text: &str) -> Vec<Vec<u8>> {
+    phrases(text).iter().map(|p| p.segments.iter().filter_map(tone_of).collect()).collect()
 }
 
 /// F0 (Hz) of 30 ms of `x` around `t`, by autocorrelation (70-400 Hz)
@@ -63,11 +74,10 @@ fn the_four_tones_are_four_shapes() {
 #[test]
 fn sandhi_and_neutral_tones_reach_the_vowels() {
     // a third tone before a third is said as a second (nǐhǎo: ni2 hao3); xièxie's second is neutral
-    let tones = |text: &str| -> Vec<u8> { phrases(text).iter().flat_map(|p| p.segments.iter().filter_map(|s| s.tone)).collect() };
-    assert_eq!(tones("nǐhǎo"), [2, 3]);
-    assert_eq!(tones("xièxie"), [4, 5]);
+    assert_eq!(tones("nǐhǎo"), [[2, 3]]);
+    assert_eq!(tones("xièxie"), [[4, 5]]);
     // full tones are stressed, the neutral one is not (it is shorter)
-    let stress: Vec<Option<u8>> = phrases("xièxie").iter().flat_map(|p| p.segments.iter().filter(|s| s.tone.is_some()).map(|s| s.stress)).collect();
+    let stress: Vec<Option<u8>> = phrases("xièxie").iter().flat_map(|p| p.segments.iter().filter(|s| s.pitch.is_some()).map(|s| s.stress)).collect();
     assert_eq!(stress, [Some(1), Some(0)]);
     // a syllable is a word: one word per syllable, and ？ makes a question
     let p = phrases("nǐhǎo ma5？");
@@ -95,7 +105,7 @@ fn every_mandarin_vowel_has_a_duration() {
                 jiāng bīng jiōng guā duō guāi duī duān dūn guāng wēng juē juān jūn zī zhī èr de5 \
                 yā yē yuē wā wō wāi wēi yōu yāo yī wū yū yīn yíng yuán yún yōng yáng wáng wén";
     let ph = phrases(text);
-    let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.tone.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::mandarin_inherent_ms(v).is_none()).collect();
+    let missing: Vec<&str> = ph.iter().flat_map(|p| p.segments.iter()).filter(|s| s.pitch.is_some()).map(|s| s.ipa.as_str()).filter(|v| chimera::phonetics::durations::mandarin_inherent_ms(v).is_none()).collect();
     assert!(missing.is_empty(), "no duration: {missing:?}");
 }
 
@@ -132,14 +142,18 @@ fn a_diphthong_at_a_phrase_end_still_ends_it() {
     assert!(qmid - mid > 1.0, "好？ {qmid:.1} st against 好。 {mid:.1}: not raised");
 }
 
-/// Mandarin's own vowel durations are for tone-marked nuclei only: plain IPA with the same symbols
-/// keeps the shared table (the fallback 80 ms), so existing IPA Speak input is unchanged.
+/// Mandarin's own vowel durations are handed over by its front end, on the nucleus: plain IPA with
+/// the same symbols keeps the shared table (the fallback 80 ms), so existing IPA Speak input is
+/// unchanged.
 #[test]
 fn mandarin_vowel_durations_stay_out_of_the_shared_table() {
     for v in ["ɤ", "ɿ", "ʅ", "əʊ̠", "ia", "u̠a", "iaʊ̠"] {
         assert!(chimera::phonetics::durations::inherent_ms(v).is_none(), "{v} leaked into the shared table");
         assert!(chimera::phonetics::durations::mandarin_inherent_ms(v).is_some(), "{v} missing");
     }
+    let de = phrases("dé");
+    let e = de[0].segments.iter().find(|s| s.ipa == "ɤ").unwrap();
+    assert_eq!(e.inherent_ms, Some([190.0, 70.0]));
 }
 
 /// A huge unbroken pinyin-looking token must not recurse once per syllable (it trapped the wasm
@@ -147,7 +161,7 @@ fn mandarin_vowel_durations_stay_out_of_the_shared_table() {
 #[test]
 fn a_very_long_pinyin_token_is_not_split() {
     let ph = phrases(&"mā".repeat(10_000));
-    assert!(ph.iter().all(|p| p.segments.iter().all(|s| s.tone.is_none())));
+    assert!(ph.iter().all(|p| p.segments.iter().all(|s| s.pitch.is_none())));
 }
 
 /// When the voice returns after `cons`'s span (s): the start of the first 20 ms (2.5 ms steps)
@@ -219,4 +233,32 @@ fn the_voice_runs_up_to_f() {
         let d = before_f_re_vowel(text);
         assert!(d > -6.0, "{text}: the 30 ms before the f are {d:.1} dB under the vowel");
     }
+}
+
+/// Latin words and numbers inside a Mandarin line are read by English Speak's reader: 42 is said,
+/// and better is said as English Speak says it (its t a flap)
+#[test]
+fn english_inside_mandarin_is_english_speech() {
+    let g2p = EnglishG2P::new();
+    let english: Vec<String> = g2p.to_phrases("Better world 42.").iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.clone())).collect();
+    let mixed = phrases("hǎo, Better world 42.");
+    let said: Vec<String> = mixed[1].segments.iter().map(|s| s.ipa.clone()).collect();
+    assert_eq!(said, english);
+    assert_eq!(mixed[1].words, ["better", "world", "forty", "two"]);
+    // the toned words stay Mandarin
+    assert_eq!(tones("nǐhǎo, Better world 42."), [vec![2, 3], vec![]]);
+}
+
+/// A phrase has one ending, on its last syllable: in 好 hello？ the toned 好 is not the end (no
+/// phrase-final third tone and no question raise; hello takes the rise), and ！？ and ？！ read alike
+#[test]
+fn a_phrase_ends_once_on_its_last_syllable() {
+    let ph = phrases("hǎo hello?");
+    let hao = ph[0].segments.iter().find(|s| s.pitch.is_some()).unwrap();
+    assert_eq!(hao.pitch.as_ref().unwrap(), &tone_pitch(3, None, false));
+    let ph = phrases("hǎo?");
+    assert_eq!(ph[0].segments.iter().find(|s| s.pitch.is_some()).unwrap().pitch.as_ref().unwrap(), &tone_pitch(3, None, true));
+    let intonations = |t: &str| phrases(t).iter().map(|p| p.intonation).collect::<Vec<_>>();
+    assert_eq!(intonations("nǐ hǎo！？"), intonations("nǐ hǎo？！"));
+    assert_eq!(intonations("nǐ hǎo？！"), [chimera::phonetics::Intonation::Question]);
 }

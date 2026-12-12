@@ -139,18 +139,7 @@ impl EnglishG2P {
             if words.is_empty() {
                 return;
             }
-            let mut segs: Vec<Segment> = Vec::new();
-            // the words said: a token with no sound ("--", a lone apostrophe) is left out, so
-            // the n-th word ends at the n-th word end
-            let mut said: Vec<String> = Vec::new();
-            for w in words.iter() {
-                let mut ws = self.word(w, true);
-                let Some(last) = ws.last_mut() else { continue };
-                last.word_end = Some(true);
-                segs.append(&mut ws);
-                said.push(w.clone());
-            }
-            apply_allophones(&mut segs);
+            let (segs, said) = self.said(words);
             let q = delim.contains('?');
             let pause = if delim.contains(['.', '!', '?']) {
                 0.35
@@ -174,6 +163,31 @@ impl EnglishG2P {
         }
         flush("", &mut words);
         phrases
+    }
+
+    /// Words (lower case) → their segments as speech says them (weak forms, then the allophones),
+    /// each word ending at a word end, and the words said: a token with no sound ("--", a lone
+    /// apostrophe) is left out, so the n-th word ends at the n-th word end.
+    fn said(&self, words: &[String]) -> (Vec<Segment>, Vec<String>) {
+        let mut segs: Vec<Segment> = Vec::new();
+        let mut said: Vec<String> = Vec::new();
+        for w in words {
+            let mut ws = self.word(w, true);
+            let Some(last) = ws.last_mut() else { continue };
+            last.word_end = Some(true);
+            segs.append(&mut ws);
+            said.push(w.clone());
+        }
+        apply_allophones(&mut segs);
+        (segs, said)
+    }
+
+    /// A stretch of text inside another language's phrase, read as `to_phrases` reads English
+    /// (numbers said as words, weak forms, allophones): its segments and the words said.
+    pub fn speak_words(&self, text: &str) -> (Vec<Segment>, Vec<String>) {
+        let lower = expand_numbers(&text.replace('’', "'")).to_lowercase();
+        let words: Vec<String> = lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string).collect();
+        self.said(&words)
     }
 
     /// One word → segments with lexical stress. `reduce`: weak forms of function words (speech).
