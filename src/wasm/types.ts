@@ -182,6 +182,8 @@ export interface Segment {
   pitch?: [number, number][];
   /** inherent and minimum durations (ms) for a sound the shared table doesn't know (Mandarin's vowels) */
   inherentMs?: [number, number];
+  /** said by English Speak's reader inside another language's phrase: English speech's timing and stop aspiration */
+  english?: boolean;
 }
 
 /** What the engine will not say as written in a piece of IPA text (see `skippedIpa`). */

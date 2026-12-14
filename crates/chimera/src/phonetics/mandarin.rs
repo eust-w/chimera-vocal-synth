@@ -13,16 +13,16 @@
 //! - Tones are read, not sung: a song follows its melody. They decide the sandhi above and the
 //!   neutral tone's reduced vowel, and wait for speech to be drawn as pitch.
 //!
-//! [`to_phrases`] says them (the Speak tab): each syllable's tone, after sandhi, rides on its vowel
-//! and the planner draws it as a pitch contour.
+//! [`SpokenPhrase`] says them (the Speak tab, through `speak::to_phrases`): each syllable's tone,
+//! after sandhi, rides on its vowel and the planner draws it as a pitch contour.
 //!
 //! [`Pinyin`] reads Mandarin typed as pinyin instead, with no lexicon: a Latin word that carries
 //! tones (marks, "nǐhǎo", or numbers, "ni3 hao3") and parses as pinyin. Toneless words stay
 //! English.
 
 use super::syllables::{FrontEnd, Lang, lyrics_in};
-use super::english::{EnglishG2P, Phrase};
-use super::{Intonation, Segment, Syllable};
+use super::english::EnglishG2P;
+use super::{Segment, Syllable};
 use std::collections::HashMap;
 
 pub fn is_han(c: char) -> bool {
@@ -707,7 +707,7 @@ fn spoken_onglide(nucleus: &str) -> Option<(&'static str, &'static str)> {
 
 /// Phrase punctuation, Chinese and Latin: a phrase ends at a run of it, a question when the run
 /// has a ？ or ?.
-fn is_phrase_punct(c: char) -> bool {
+pub(super) fn is_phrase_punct(c: char) -> bool {
     matches!(c, '。' | '！' | '？' | '，' | '、' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
 }
 
@@ -739,153 +739,87 @@ pub fn tone_pitch(tone: u8, prev: Option<u8>, phrase_end: bool) -> Vec<[f64; 2]>
     chao.iter().map(|&(share, level)| [share, chao_st(level)]).collect()
 }
 
-/// A stretch of a phrase: Mandarin (Han characters, toned pinyin, and the other scripts' own front
-/// ends), or Latin words and numbers for English Speak's reader.
-enum Run {
-    Mandarin(String),
-    English(String),
-}
-
-/// A phrase's text split into runs. A Latin word goes to the Mandarin run when it parses as toned
-/// pinyin (as `Pinyin` scans and claims it), and to English otherwise, with the numbers.
-fn runs(text: &str) -> Vec<Run> {
-    fn push(out: &mut Vec<Run>, english: bool, piece: &str) {
-        match (out.last_mut(), english) {
-            (Some(Run::English(t)), true) | (Some(Run::Mandarin(t)), false) => t.push_str(piece),
-            _ => out.push(if english { Run::English(piece.into()) } else { Run::Mandarin(piece.into()) }),
-        }
-    }
-    let mut out: Vec<Run> = Vec::new();
-    let cs: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < cs.len() {
-        let c = cs[i];
-        if Pinyin.starts(c) || c.is_ascii_digit() {
-            let mut j = i + 1;
-            while j < cs.len() && (Pinyin.continues(cs[j]) || cs[j] == '-' || cs[j] == '’') {
-                j += 1;
-            }
-            let word: String = cs[i..j].iter().collect();
-            let english = c.is_ascii_digit() || !Pinyin.claims(&word);
-            push(&mut out, english, &word);
-            i = j;
-        } else if c.is_whitespace() {
-            // a space belongs to the run it's in (it parts English words; the router skips it)
-            let english = matches!(out.last(), Some(Run::English(_)));
-            push(&mut out, english, &c.to_string());
-            i += 1;
-        } else {
-            push(&mut out, false, &c.to_string());
-            i += 1;
-        }
-    }
-    out
-}
-
-/// Whether Speak reads `text` as Mandarin: it has Han characters or a word of toned pinyin.
-pub fn is_mandarin_text(text: &str) -> bool {
-    text.chars().any(is_han) || runs(text).iter().any(|r| matches!(r, Run::Mandarin(t) if t.chars().any(|c| Pinyin.starts(c))))
-}
-
-/// Mandarin text (Han characters with `zh` loaded, or toned pinyin) → phrases of speech segments,
-/// one per stretch between punctuation. A Mandarin syllable is a word (each character lights as
+/// One Speak phrase as it's built from its runs (`speak::to_phrases`): the Mandarin runs read here,
+/// the other runs by their own readers. A Mandarin syllable is a word (each character lights as
 /// it's said); its vowel carries its tone's pitch contour (`tone_pitch`), a full tone stressed and
-/// the neutral tone not, and Mandarin's own vowel durations. Latin words without tones and numbers
-/// are read by English Speak's reader (`g2p`), so "42" is said and "better" is said as English
-/// says it. A phrase has one ending: the phrase-final third tone only on its last syllable, and the
-/// planner raises only that syllable for a question.
-pub fn to_phrases(text: &str, g2p: &EnglishG2P, zh: &MandarinLexicon) -> Vec<Phrase> {
-    let mut phrases = Vec::new();
-    let mut flush = |part: &str, delim: &str| {
-        let mut segments: Vec<Segment> = Vec::new();
-        let mut words: Vec<String> = Vec::new();
-        // the toned syllables' vowels (index in `segments`) and tones; the tone before (for the
-        // neutral tone), cleared by anything that isn't a toned syllable
-        let mut toned: Vec<(usize, u8, Option<u8>)> = Vec::new();
-        let mut prev: Option<u8> = None;
-        // whether the phrase ends on a toned syllable (nothing said after it)
-        let mut ends_toned = false;
-        for run in runs(part) {
-            match run {
-                Run::English(t) => {
-                    let (segs, said) = g2p.speak_words(&t);
-                    if !segs.is_empty() {
-                        segments.extend(segs);
-                        words.extend(said);
-                        prev = None;
-                        ends_toned = false;
-                    }
-                }
-                Run::Mandarin(t) => {
-                    let mut word = String::new();
-                    for s in &lyrics_in(&t, g2p, zh, Lang::Zh) {
-                        let mut nucleus = s.nucleus.clone();
-                        if let Some(t) = s.tone {
-                            nucleus.stress = Some(u8::from(t != 5));
-                        }
-                        // spoken, l is the clear lateral, its tongue body held low: drawn toward a
-                        // following i, [l] was as loud as the vowel and heard as y (李 刘 林 as 以 有
-                        // 音). Sung, the body must reach a medial i before the beat (梁), so the song
-                        // keeps [l].
-                        segments.extend(s.onset.iter().map(|c| if s.tone.is_some() && c.ipa == "l" { Segment { ipa: "l̪".into(), ..c.clone() } } else { c.clone() }));
-                        // spoken, y- and w- are the syllable's onset (sung, they stay in the rhyme, on the beat)
-                        if s.tone.is_some()
-                            && s.onset.is_empty()
-                            && let Some((glide, rest)) = spoken_onglide(&nucleus.ipa)
-                        {
-                            segments.push(Segment::new(glide));
-                            nucleus.ipa = rest.into();
-                        }
-                        if let Some(t) = s.tone {
-                            // Mandarin's own vowels: durations the shared table doesn't have
-                            nucleus.inherent_ms = super::durations::mandarin_vowel_ms(&nucleus.ipa).map(|(inh, min)| [inh, min]);
-                            toned.push((segments.len(), t, prev));
-                            prev = Some(t);
-                            ends_toned = true;
-                        } else {
-                            prev = None;
-                            ends_toned = false;
-                        }
-                        segments.push(nucleus);
-                        segments.extend(s.coda.iter().cloned());
-                        word.push_str(&s.text);
-                        if s.tone.is_some() || s.word_end {
-                            if let Some(last) = segments.last_mut() {
-                                last.word_end = Some(true);
-                            }
-                            words.push(std::mem::take(&mut word));
-                        }
-                    }
-                }
-            }
-        }
+/// the neutral tone not, and Mandarin's own vowel durations.
+#[derive(Default)]
+pub struct SpokenPhrase {
+    segments: Vec<Segment>,
+    words: Vec<String>,
+    /// the toned syllables' vowels (index in `segments`), tones, and the tone before (for the
+    /// neutral tone)
+    toned: Vec<(usize, u8, Option<u8>)>,
+    /// the tone just said, cleared by anything that isn't a toned syllable
+    prev: Option<u8>,
+}
+
+impl SpokenPhrase {
+    /// Segments another reader said (English, Turkish or Finnish words), and its words.
+    pub fn other(&mut self, segments: Vec<Segment>, words: Vec<String>) {
         if segments.is_empty() {
             return;
         }
-        let n = toned.len();
-        for (k, &(i, tone, prev)) in toned.iter().enumerate() {
-            segments[i].pitch = Some(tone_pitch(tone, prev, ends_toned && k + 1 == n));
-        }
-        let question = delim.contains(['？', '?']);
-        let pause = if delim.is_empty() || delim.contains(['。', '！', '？', '.', '!', '?', '\n']) { 0.35 } else { 0.18 };
-        let intonation = if question { Intonation::Question } else { Intonation::Statement };
-        phrases.push(Phrase { segments, intonation, pause, words });
-    };
-    let mut part = String::new();
-    let mut delim = String::new();
-    for c in text.chars() {
-        if is_phrase_punct(c) {
-            delim.push(c);
-        } else {
-            // a run of punctuation ends the phrase as one: 你好！？ and 你好？！ are both questions
-            if !delim.is_empty() {
-                flush(&part, &delim);
-                part.clear();
-                delim.clear();
+        self.segments.extend(segments);
+        self.words.extend(words);
+        self.prev = None;
+    }
+
+    /// A Mandarin run: Han characters (with `zh` loaded) or toned pinyin, and the other scripts
+    /// Sing's router reads (kana, Hangul, Cyrillic).
+    pub fn mandarin(&mut self, text: &str, g2p: &EnglishG2P, zh: &MandarinLexicon) {
+        let segments = &mut self.segments;
+        let mut word = String::new();
+        for s in &lyrics_in(text, g2p, zh, Lang::En) {
+            let mut nucleus = s.nucleus.clone();
+            if let Some(t) = s.tone {
+                nucleus.stress = Some(u8::from(t != 5));
             }
-            part.push(c);
+            // spoken, l is the clear lateral, its tongue body held low: drawn toward a following
+            // i, [l] was as loud as the vowel and heard as y (李 刘 林 as 以 有 音). Sung, the body
+            // must reach a medial i before the beat (梁), so the song keeps [l].
+            segments.extend(s.onset.iter().map(|c| if s.tone.is_some() && c.ipa == "l" { Segment { ipa: "l̪".into(), ..c.clone() } } else { c.clone() }));
+            // spoken, y- and w- are the syllable's onset (sung, they stay in the rhyme, on the beat)
+            if s.tone.is_some()
+                && s.onset.is_empty()
+                && let Some((glide, rest)) = spoken_onglide(&nucleus.ipa)
+            {
+                segments.push(Segment::new(glide));
+                nucleus.ipa = rest.into();
+            }
+            if let Some(t) = s.tone {
+                // Mandarin's own vowels: durations the shared table doesn't have
+                nucleus.inherent_ms = super::durations::mandarin_vowel_ms(&nucleus.ipa).map(|(inh, min)| [inh, min]);
+                self.toned.push((segments.len(), t, self.prev));
+                self.prev = Some(t);
+            } else {
+                self.prev = None;
+            }
+            segments.push(nucleus);
+            segments.extend(s.coda.iter().cloned());
+            word.push_str(&s.text);
+            if s.tone.is_some() || s.word_end {
+                if let Some(last) = segments.last_mut() {
+                    last.word_end = Some(true);
+                }
+                self.words.push(std::mem::take(&mut word));
+            }
         }
     }
-    flush(&part, &delim);
-    phrases
+
+    /// The phrase's segments, with the tones drawn, and its words; None when nothing is said. A
+    /// phrase has one ending, its last vowel, as the planner counts it: a third tone takes its
+    /// phrase-final contour only there, and that's the syllable a question raises (`hǎo ん?`: the
+    /// kana has no vowel, so hǎo ends the phrase).
+    pub fn finish(mut self) -> Option<(Vec<Segment>, Vec<String>)> {
+        if self.segments.is_empty() {
+            return None;
+        }
+        let body = crate::anatomy::human::BodyMix::MALE;
+        let last_vowel = self.segments.iter().rposition(|s| super::planner::is_vowel(&s.ipa, body));
+        for &(i, tone, prev) in &self.toned {
+            self.segments[i].pitch = Some(tone_pitch(tone, prev, Some(i) == last_vowel));
+        }
+        Some((self.segments, self.words))
+    }
 }

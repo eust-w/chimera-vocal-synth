@@ -138,10 +138,11 @@ pub struct SegInfo {
 
 /// Durations (s) for one phrase of segments (explicit `dur` values are kept).
 pub fn klatt_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo) -> Vec<f64> {
-    speech_durations(segs, info, false)
+    speech_durations(segs, info, &vec![false; segs.len()])
 }
 
-pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo, english_speech: bool) -> Vec<f64> {
+/// `english_speech`: per segment, whether it gets English speech's own rules.
+pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegInfo, english_speech: &[bool]) -> Vec<f64> {
     let n = segs.len();
     let inf: Vec<SegInfo> = segs.iter().map(info).collect();
     // words: index ranges split after wordEnd
@@ -231,7 +232,7 @@ pub(super) fn speech_durations(segs: &[Segment], info: impl Fn(&Segment) -> SegI
                 }
                 // Leave a short English nucleus room to voice between the preceding release
                 // and the early closure of the next stop.
-                if english_speech && stress == 0
+                if english_speech[i] && stress == 0
                     && pv.is_some_and(|pv| matches!(pv.manner, Some(Manner::Stop | Manner::Affricate)) && pv.voiced != Some(true))
                     && inf.get(i + 1).is_some_and(|nx| matches!(nx.manner, Some(Manner::Stop | Manner::Affricate)))
                 {

@@ -178,16 +178,18 @@ export function finnishPhrases(text: string): Phrase[] {
 }
 
 /**
- * Mandarin text → phrases of segments, each syllable's tone on its vowel: Han characters (once the
- * lexicon is loaded, see MandarinLexicon), toned pinyin, and English words through the page's
- * dictionary (crates/chimera/src/phonetics/mandarin.rs).
+ * Speak's text → phrases of segments, split into script runs and each run read by its reader
+ * (crates/chimera/src/phonetics/speak.rs): Han characters (once the lexicon is loaded, see
+ * MandarinLexicon) and lines of toned pinyin are Mandarin, each syllable's tone on its vowel; other
+ * Latin words and numbers are read as `lang` (English through the page's dictionary). Text with no
+ * Mandarin is read by `lang`'s reader, whole.
  */
-export function mandarinPhrases(text: string): Phrase[] {
-  return call("zhPhrases", { text });
+export function speakPhrases(text: string, lang: Lang = "en"): Phrase[] {
+  return call("speakPhrases", { text, lang });
 }
 
-/** Whether Speak reads `text` as Mandarin: it has Han characters or a word of toned pinyin (routed by
- *  script, as Sing reads lyrics; the language chips only say what plain Latin script is). */
+/** Whether Speak reads Mandarin in `text`: a phrase with Han characters, or a line of toned pinyin
+ *  (routed by script, as Sing reads lyrics; the language chips say what other Latin script is). */
 export function isMandarinText(text: string): boolean {
   return call("zhText", { text });
 }

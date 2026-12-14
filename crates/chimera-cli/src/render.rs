@@ -304,7 +304,7 @@ pub fn mandarin(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let text = arg(a, 1, "你好，我是中国人。");
     let body_name = arg(a, 2, "male");
     let lex = if text.chars().any(is_han) { zh()? } else { MandarinLexicon::new() };
-    let s = say_phrases(&chimera::phonetics::mandarin::to_phrases(text, &g2p()?, &lex), body_name, false)?;
+    let s = say_phrases(&chimera::phonetics::speak::to_phrases(text, chimera::phonetics::syllables::Lang::En, &g2p()?, &lex), body_name, false)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;

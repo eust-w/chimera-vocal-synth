@@ -127,3 +127,18 @@ fn a_squeezed_affricate_keeps_its_folds_and_its_release_inside_its_span() {
         }
     }
 }
+
+/// Mandarin's f opens its folds late (planner, FRICATIVE_OPEN_DELAY), so the voice runs up to it;
+/// in a fast note, fitted to a few milliseconds, the delay is bounded by the f, so the folds are
+/// fully open by its end, not in the vowel after it. 一饭 at 120 BPM in two 32nd notes.
+#[test]
+fn a_fitted_f_opens_its_folds_within_itself() {
+    for (bpm, beats) in [(120.0, 0.125), (120.0, 1.0)] {
+        let syl = lyrics_to_syllables("yī fàn", &g2p());
+        let notes: Vec<SungNote> = syl.iter().map(|s| SungNote { midi: 60.0, beats, syl: s.clone() }).collect();
+        let plan = plan_song(&notes, &SongOptions { body: "male".into(), bpm, t0: 0.5, vibrato: 0.0, ..Default::default() });
+        let f = plan.segments.iter().find(|s| s.ipa == "f").expect("an f");
+        let g = plan.gestures.iter().find(|g| g.label.is_some_and(|l| l.as_str() == "voiceless") && g.t0 < f.t1 && g.t0 + 0.06 > f.t0).expect("f's folds");
+        assert!(g.t0 + g.ramp_in <= f.t1 + 1e-9, "{beats} beats: the folds widest {:.1} ms after the f ({:.1} ms) ends", (g.t0 + g.ramp_in - f.t1) * 1000.0, (f.t1 - f.t0) * 1000.0);
+    }
+}

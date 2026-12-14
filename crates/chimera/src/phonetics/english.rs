@@ -185,7 +185,7 @@ impl EnglishG2P {
     /// A stretch of text inside another language's phrase, read as `to_phrases` reads English
     /// (numbers said as words, weak forms, allophones): its segments and the words said.
     pub fn speak_words(&self, text: &str) -> (Vec<Segment>, Vec<String>) {
-        let lower = expand_numbers(&text.replace('’', "'")).to_lowercase();
+        let lower = expand_numbers(&normalize_apostrophes(text)).to_lowercase();
         let words: Vec<String> = lower.split(|c: char| !(c.is_ascii_lowercase() || c == '\'' || c == '-')).filter(|w| !w.is_empty()).map(str::to_string).collect();
         self.said(&words)
     }

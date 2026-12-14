@@ -18,6 +18,7 @@ pub mod planner;
 pub mod russian;
 pub mod sing;
 pub mod songs;
+pub mod speak;
 pub mod syllables;
 pub mod turkish;
 pub mod vowel_data;
@@ -85,6 +86,11 @@ pub struct Segment {
     /// its front end (Mandarin's own vowels). None: the shared table
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inherent_ms: Option<[f64; 2]>,
+    /// said by English Speak's reader inside another language's phrase (English words in a
+    /// Mandarin line): the planner gives it English speech's timing and stop aspiration, as it
+    /// gives a whole English plan (`PlanOptions::english_speech`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub english: bool,
 }
 
 impl Segment {
@@ -179,7 +185,7 @@ pub struct Syllable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offglide_share: Option<f64>,
     /// the lexical tone its front end read (Mandarin: 1-4, 5 neutral), after sandhi. A song
-    /// follows its melody instead, so it stays out of the JSON; speech (`mandarin::to_phrases`) says it
+    /// follows its melody instead, so it stays out of the JSON; speech (`speak::to_phrases`) says it
     #[serde(skip)]
     pub tone: Option<u8>,
 }

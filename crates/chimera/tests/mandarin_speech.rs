@@ -4,7 +4,9 @@
 use chimera::anatomy::human::BODY_MALE;
 use chimera::phonetics::Segment;
 use chimera::phonetics::english::{EnglishG2P, Phrase};
-use chimera::phonetics::mandarin::{MandarinLexicon, to_phrases, tone_pitch};
+use chimera::phonetics::mandarin::{MandarinLexicon, tone_pitch};
+use chimera::phonetics::speak::to_phrases;
+use chimera::phonetics::syllables::Lang;
 use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
 use chimera::voice::human_voice::{HumanVoice, SourcePatch, oversample_for};
 
@@ -12,7 +14,7 @@ const FS: f64 = 48000.0;
 const BASE: f64 = 110.0;
 
 fn phrases(text: &str) -> Vec<Phrase> {
-    to_phrases(text, &EnglishG2P::new(), &MandarinLexicon::new())
+    to_phrases(text, Lang::En, &EnglishG2P::new(), &MandarinLexicon::new())
 }
 
 /// The tone a syllable's pitch contour draws (`tone_pitch`), or None for an untoned segment
@@ -235,30 +237,55 @@ fn the_voice_runs_up_to_f() {
     }
 }
 
-/// Latin words and numbers inside a Mandarin line are read by English Speak's reader: 42 is said,
+/// Latin words and numbers in a text with Mandarin are read by English Speak's reader: 42 is said,
 /// and better is said as English Speak says it (its t a flap)
 #[test]
 fn english_inside_mandarin_is_english_speech() {
     let g2p = EnglishG2P::new();
     let english: Vec<String> = g2p.to_phrases("Better world 42.").iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.clone())).collect();
-    let mixed = phrases("hǎo, Better world 42.");
+    let mixed = phrases("hǎo. Better world 42.");
     let said: Vec<String> = mixed[1].segments.iter().map(|s| s.ipa.clone()).collect();
     assert_eq!(said, english);
     assert_eq!(mixed[1].words, ["better", "world", "forty", "two"]);
     // the toned words stay Mandarin
-    assert_eq!(tones("nǐhǎo, Better world 42."), [vec![2, 3], vec![]]);
+    assert_eq!(tones("nǐhǎo. Better world 42."), [vec![2, 3], vec![]]);
+    // and English speech's rules go with them
+    assert!(mixed[1].segments.iter().all(|s| s.english) && mixed[0].segments.iter().all(|s| !s.english));
 }
 
-/// A phrase has one ending, on its last syllable: in 好 hello？ the toned 好 is not the end (no
-/// phrase-final third tone and no question raise; hello takes the rise), and ！？ and ？！ read alike
+/// The f0 targets the planner gives a phrase's toned syllables (label "tone"), in order.
+fn tone_targets(text: &str) -> Vec<f64> {
+    let ph = phrases(text);
+    let input: Vec<PhraseInput> = ph.iter().map(|p| PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }).collect();
+    let plan = plan_phrases(&input, &PlanOptions { body: "male".into(), f0: Some(BASE), ..Default::default() });
+    plan.gestures.iter().filter(|g| g.label.is_some_and(|l| l.as_str() == "tone")).filter_map(|g| g.targets.get(chimera::control::score::ControlKey::F0)).collect()
+}
+
+/// A phrase has one ending, its last vowel, and the front end and the planner agree on it: the
+/// phrase-final third tone and a question's raise go to the same syllable. In hǎo hello? the whole
+/// line is English (one English word keeps the others); in hǎo か? the kana's vowel ends the phrase,
+/// so hǎo neither takes the final contour nor rises; in hǎo ん? the kana has no vowel, so hǎo does
+/// both. ！？ and ？！ read alike.
 #[test]
-fn a_phrase_ends_once_on_its_last_syllable() {
-    let ph = phrases("hǎo hello?");
-    let hao = ph[0].segments.iter().find(|s| s.pitch.is_some()).unwrap();
-    assert_eq!(hao.pitch.as_ref().unwrap(), &tone_pitch(3, None, false));
-    let ph = phrases("hǎo?");
-    assert_eq!(ph[0].segments.iter().find(|s| s.pitch.is_some()).unwrap().pitch.as_ref().unwrap(), &tone_pitch(3, None, true));
+fn a_phrase_ends_once_on_its_last_vowel() {
+    let pitch_of = |t: &str| phrases(t)[0].segments.iter().find_map(|s| s.pitch.clone());
+    assert_eq!(pitch_of("hǎo か?"), Some(tone_pitch(3, None, false)));
+    assert_eq!(tone_targets("hǎo か?"), tone_targets("hǎo か."));
+    assert_eq!(pitch_of("hǎo ん?"), Some(tone_pitch(3, None, true)));
+    let (q, s) = (tone_targets("hǎo ん?"), tone_targets("hǎo ん."));
+    assert_eq!(q.len(), s.len());
+    assert!(q.last().unwrap() > s.last().unwrap(), "the question raises hǎo: {q:?} vs {s:?}");
+    assert_eq!(pitch_of("hǎo?"), Some(tone_pitch(3, None, true)));
+    assert_eq!(pitch_of("hǎo hello?"), None);
     let intonations = |t: &str| phrases(t).iter().map(|p| p.intonation).collect::<Vec<_>>();
     assert_eq!(intonations("nǐ hǎo！？"), intonations("nǐ hǎo？！"));
     assert_eq!(intonations("nǐ hǎo？！"), [chimera::phonetics::Intonation::Question]);
+}
+
+/// Speak reads pinyin as Sing does: Xī’ān (a curly apostrophe) and ni3-hao3 (a hyphen) are two
+/// syllables each (two typed words, so no third-tone sandhi between them, as in Sing)
+#[test]
+fn speak_reads_pinyin_as_sing_does() {
+    assert_eq!(tones("Xī’ān"), [vec![1, 1]]);
+    assert_eq!(tones("ni3-hao3"), [vec![3, 3]]);
 }

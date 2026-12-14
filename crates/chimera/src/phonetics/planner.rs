@@ -404,7 +404,10 @@ fn english_stop_aspirates(input: &[Segment], i: usize, body: BodyMix) -> bool {
 
 pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
     let body = o.body;
-    let english_speech = o.english_speech && o.sung != Some(true) && o.open_end != Some(true);
+    // English speech's own rules: for a whole English plan, or for the segments English Speak's
+    // reader said inside another language's phrase
+    let speech = o.sung != Some(true) && o.open_end != Some(true);
+    let english_speech: Vec<bool> = input.iter().map(|s| speech && (o.english_speech || s.english)).collect();
     // durations by the Klatt rules, on whole segments (diphthongs before they are split)
     let durs = speech_durations(input, |s| {
         if is_vowel(&s.ipa, body) {
@@ -412,12 +415,12 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
         }
         let d = phoneme(&s.ipa, body);
         SegInfo { vowel: false, manner: d.map(|d| d.manner), voiced: Some(d.is_some_and(|d| d.voicing == Voicing::Voiced)), dur: d.map(|d| d.dur) }
-    }, english_speech);
+    }, &english_speech);
     let timed = input.iter().zip(&durs).enumerate().map(|(i, (s, d))| {
         // Resolve English's contextual default before expanding diphthongs. Timed singing
         // and live notes keep their existing release rule, as do front ends with their own timing.
         let aspirated = s.aspirated.or_else(|| {
-            if !english_speech || s.vot.is_some() {
+            if !english_speech[i] || s.vot.is_some() {
                 return None;
             }
             let stop = phoneme(&s.ipa, body).is_some_and(|p| p.manner == Manner::Stop && p.voicing == Voicing::Voiceless);
@@ -657,9 +660,12 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 let end = t1 + 0.005 + s.vot.map_or(0.0, |v| v - FRICATIVE_VOICE_LAG);
                 // They open 15 ms before the constriction's span, which a front end that sets `vot` moves
                 // later by FRICATIVE_OPEN_DELAY: the voice then stops as the constriction forms, not
-                // while the tract is still open behind it (another [h])
-                let on = t0 - 0.015 + if s.vot.is_some() { FRICATIVE_OPEN_DELAY } else { 0.0 };
-                gestures.push(Gesture::new(on, js_max(js_max(t0 + 0.01, on + 0.01), end), 0.03, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
+                // while the tract is still open behind it (another [h]). Either way they are fully
+                // open by the consonant's end: a short one (a fast sung note) takes less of the delay,
+                // not the vowel after it
+                let (ramp, early) = (0.03, t0 - 0.015);
+                let on = if s.vot.is_some() { js_min(early + FRICATIVE_OPEN_DELAY, t1 - ramp) } else { early };
+                gestures.push(Gesture::new(on, js_max(js_max(t0 + 0.01, on + 0.01), end), ramp, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
             }
         } else if def.ipa == "ð" && def.manner == Manner::Stop {
             // apart behind the closure, so it is silent and the voice follows the release by 15-20 ms

@@ -7,7 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { initEngine } from "./harness.ts";
 
 await initEngine();
-const { MandarinLexicon, isMandarinText, mandarinPhrases, planPhrases } = await import("../src/wasm/engine.ts");
+const { MandarinLexicon, isMandarinText, speakPhrases, planPhrases } = await import("../src/wasm/engine.ts");
+const mandarinPhrases = (text: string) => speakPhrases(text);
 const { wordSpans } = await import("../src/ui/words.ts");
 await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
 const male = { female: 0, child: 0 };
@@ -45,11 +46,12 @@ describe("Mandarin speech", () => {
     expect(wordSpans(phrases, plan).map((w) => w.text)).toEqual(["妈", "麻", "马", "骂"]);
   });
 
-  test("Speak routes by script: Han and toned pinyin are Mandarin, other Latin text is not", () => {
+  test("Speak routes by script: Han and lines of toned pinyin are Mandarin, English prose is not", () => {
     expect(isMandarinText("你好")).toBe(true);
     expect(isMandarinText("nǐhǎo")).toBe(true);
     expect(isMandarinText("ni3 hao3")).toBe(true);
     expect(isMandarinText("Hello there, mp3 player 42.")).toBe(false);
+    expect(isMandarinText("Māori, élan and He3.")).toBe(false);
   });
 
   test("English and numbers inside a Mandarin line are English speech", () => {
