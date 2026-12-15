@@ -2888,5 +2888,38 @@ recognizer still hears /s/ as /ʃ/ in [usu].
   time. It's more than one run (README, "One experiment").
 - Verdict: nothing changed. The judges' baselines on main 78184b4: speakers 0.520 / 0.510, Whisper
   26.16 % (training), bench `os=2` 19.3 %. The singer wasn't run. About 2 h.
-- Next: lead 15, as a geometry question. What sits in front of the contact at /f/, and how much of
-  the upper lip roofs it, needs an articulatory source (MRI or photographs of /f/) before a change.
+- Next: lead 15, as a geometry question (taken up in the next entry).
+
+### /f/'s front tube measured straight across (not kept; follows the probe above)
+
+- **Cause, with a source.** The probe above put /f/'s brightness in the 1.55 cm of tube between the
+  incisor edge and the lips. That length isn't anatomy: the six front rays span only 0.30 cm
+  forward (x 6.22 → 6.52), but `s` sums the distances between their midpoints, and the midline
+  drops 1.35 cm as the floor in front of the tucked lip opens 3.5 cm down. MRI puts /f/'s
+  constriction 0.55–0.87 cm behind the lip opening, four speakers (Narayanan, Alwan & Haker 1995,
+  Table I), and its front cavity's resonance well above the band, which leaves /f/ flat (Jongman
+  2000; Shadle 1985: the peak falls as the front cavity lengthens). A quarter wave on 1.55 cm is
+  about 5.6 kHz, our 5.0 kHz centroid.
+- **Change**: across the front region only, `s` advanced by the forward (x) distance between rays,
+  not the midpoint distance. For /s/ and /θ/ the front midlines are level, so their `s` barely moves.
+- **Probe** (male /ˈɑfɑ/): centroid 5014 → 2912 Hz, bands 0.5–12 kHz within 3 dB of each other
+  (were −33.8 … −21.9); level −20.5 → −19.4; the sound with every noise source off fell from −30.2
+  to −56.2 dB, so the old front made noise of its own.
+- **Speakers: WORSE**, training 0.520 → 0.530, held-out 0.510 → 0.543.
+  - /f/ did what it should: spectrum f cost 1.21 → 0.15 (male), 1.17 → 0.38 (female); level f
+    −18.75 → −19.62 against men's −23.64.
+  - /v/ got 4 dB louder: male −13.5 → −9.6, female −15.8 → −14.0, against −19.4 / −19.7. Ours was
+    already 6 dB loud. MFA then gives /v/ less time and /f/ more (male duration f cost 0 → 0.60,
+    female duration v 0.88 → 2.42).
+- `an_f_does_not_click` fails on female /ɑfɑ/, +6.6 dB (limit 6; was +4.3). Not a click: the tract's
+  length moves smoothly (13.66 → 13.34 cm over 20 ms) and the window's peaks are the voice dying
+  before the /f/ (−26 dB) over an /f/ body now at −32.
+- **Sung Mandarin** (`scramble.py --langs zh --shuffles 8`, 16 f syllables per run, noisy):
+  - on main 78184b4 f misheard 56 → 81 %, f→h ×12: main still has the [h] on both sides of /f/
+    that #226 removes, and a darker /f/ is closer to it;
+  - on the fork's integration branch (with #226) 56 → 44 %; scrambled male 30.0 → 32.5 %, female
+    34.7 → 33.4 %, real lyrics male 10.0 → 12.5 %, female 10.0 → 10.0 %.
+- Verdict: not kept. About 1.5 h.
+- Next: /v/'s level is its own lead now. The voiced labiodental radiates its voicing about 6 dB
+  louder than the speakers' already, and any shorter front lets more through. With /v/ quieter, the
+  front measured straight across is worth trying again: it fixes /f/'s spectrum at its cause.
