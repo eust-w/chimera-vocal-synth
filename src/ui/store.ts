@@ -8,7 +8,7 @@ import { creatureById } from "../wasm/engine.ts";
 import type { ParamDef } from "../wasm/types.ts";
 import { BEAT_PRESETS, BASS_NOTE, beatReady, parseBeat, type BeatStep } from "../wasm/engine.ts";
 import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
-import { stopSpeaking } from "./speech.ts";
+import { stopSpeaking, cutSpeech } from "./speech.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
 export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox";
@@ -446,11 +446,13 @@ export const useStore = create<State>((set, get) => ({
 
 engine.onStatus(() => useStore.setState({ lightAudio: engine.light, overloaded: engine.overloaded }));
 // the lighter audio is a new engine: the phrase being sung or spoken is gone (the score was the
-// old engine's), and the rest is sent again
+// old engine's), and the rest is sent again. Text still waiting for the dictionary isn't stopped
+// (a slow device both rebuilds and waits longest for the download): arriving after this, it's
+// said on the new engine
 engine.onRebuilt(() => {
   session++;
   stopSinging();
-  stopSpeaking();
+  cutSpeech();
   useStore.setState({ heldNotes: [] });
   sendState(useStore.getState());
 });

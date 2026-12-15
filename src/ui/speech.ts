@@ -58,6 +58,11 @@ export interface SpokenPlan {
 let current: SpokenPlan | null = null;
 /** the plan a stop cut short: its words are no longer being said */
 let cutId = -1;
+/**
+ * bumped by every stop by the player and every new request: text still waiting for audio or the
+ * dictionary then gives up (the audio rebuilt lighter isn't a stop: see `cutSpeech`)
+ */
+let speakToken = 0;
 const listeners = new Set<(p: SpokenPlan | null) => void>();
 engine.onPlanned((m) => {
   if (current && m.id === current.id) {
@@ -91,10 +96,17 @@ export function speakPhrases(phrases: { segments: Segment[]; intonation?: "state
   return current;
 }
 
-/** Say text: IPA, or words split into script runs, each read by its reader (Han characters and
- *  lines of toned pinyin as Mandarin, other Latin words as `lang`, English unless said). */
-export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }): Promise<SpokenPlan | null> {
-  if (!text.trim()) return null;
+/**
+ * Say text: IPA, or words split into script runs, each read by its reader (Han characters and
+ * lines of toned pinyin as Mandarin, other Latin words as `lang`, English unless said), after
+ * `ready` (e.g. audio startup) resolves. Says nothing (null) if stopped meanwhile (the tab or the
+ * body changing) or asked to say something else; a rebuild of the audio done meanwhile doesn't
+ * stop it.
+ */
+export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
+  const token = ++speakToken;
+  await ready?.();
+  if (token !== speakToken || !text.trim()) return null;
   const lang = o.lang ?? "en";
   let phrases: Phrase[];
   // with Mandarin in it, English words carry English speech's rules on their own segments, and the
@@ -106,13 +118,25 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; bo
     // the dictionary unavailable, the letter-to-sound rules still work; the lexicon unavailable,
     // Han characters aren't said
     await Promise.all([lang === "en" || mandarin ? g2p.load().catch(() => {}) : null, mandarin && hasHan(text) ? zh.load().catch(() => {}) : null]);
+    // stopped or replaced while the dictionaries loaded (the first time, a download)
+    if (token !== speakToken) return null;
     phrases = readText(text, lang);
   }
   if (!phrases.length) return null;
   return speakPhrases(phrases, { ...o, englishSpeech: o.ipa || (!mandarin && lang === "en") });
 }
 
+/** The player stops speech (Stop, the tab, the body): what is being said, and text still waiting. */
 export function stopSpeaking(): void {
+  speakToken++;
+  cutSpeech();
+}
+
+/**
+ * What the engine is saying ends, but text still waiting is said after all: the audio rebuilt
+ * lighter (an overloaded device) took the old engine's score, and the player stopped nothing.
+ */
+export function cutSpeech(): void {
   engine.stopSpeech();
   if (current) cutId = current.id;
 }

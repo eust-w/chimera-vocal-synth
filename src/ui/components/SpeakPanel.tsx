@@ -187,14 +187,16 @@ export function SpeakRight() {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
     setBusy(true);
-    try {
+    await speakText(text, { ipa, lang, body, rate, f0 }, async () => {
       await start();
       // the audio didn't start (the error shows on the bar): speaking would only light Stop
-      if (!useStore.getState().started) return;
-      await speakText(text, { ipa, lang, body, rate, f0 });
-    } finally {
-      setBusy(false);
-    }
+      if (!useStore.getState().started) throw new Error("no audio");
+    })
+      // a failed start shows on the bar; anything after it is a bug, and stays in the console
+      .catch((e) => {
+        if (useStore.getState().started) console.error(e);
+      })
+      .finally(() => setBusy(false));
   };
   const pad = async (c: string) => {
     if (inPlugin) return engine.pluginSayIpa(`ˈ${vowel}${c}${vowel}`);
