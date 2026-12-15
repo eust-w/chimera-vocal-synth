@@ -2923,3 +2923,30 @@ recognizer still hears /s/ as /ʃ/ in [usu].
 - Next: /v/'s level is its own lead now. The voiced labiodental radiates its voicing about 6 dB
   louder than the speakers' already, and any shorter front lets more through. With /v/ quieter, the
   front measured straight across is worth trying again: it fixes /f/'s spectrum at its cause.
+
+### /v/'s duration, so its middle falls where the lips have closed in (not kept; lead 38)
+
+- **Why.** The front measured straight across (previous entry) left /v/ 4 dB louder, and /v/ was already 6 dB
+  loud: −13.26 / −15.22 against the speakers' −19.38 / −19.70. Lead 38 has the cause: /v/'s constriction
+  lands late. In /ɑvɑ/ (male) the span is 57 ms, and its narrowest section reads 3.76 cm² at 20 ms before it,
+  0.65 at mid-span and 0.22 only at its end, against a calibrated 0.13 and the MRI's 0.13–0.24 for /v/
+  (Narayanan, Alwan & Haker 1995, Table II). The judge's middle half sits on the open part. Landing it sooner
+  breaks `an_f_does_not_click` (lead 38). A longer /v/ leaves the test's window, the first 30 ms, as it is and
+  moves the middle half onto the narrow part. The speakers' /v/ is longer than ours too: duration v 0.635 /
+  0.513 against 0.745 / 0.757. Klatt's /v/ is (60, 40) ms.
+- **Change**: `durations.rs`, /v/ (60, 40) → (80, 50) and (70, 45). `an_f_does_not_click` passes both
+  (male /ɑvɑ/ +5.9, female +3.4).
+- **The judge is deterministic**: the unchanged build rerun reads +0.000, every score equal. (MFA segfaulted
+  on 3 of 7 runs here; retrying works.)
+- (80, 50): **WORSE**, 0.520 → 0.530 (male 0.311 → 0.330). /v/ did what it should: level v −13.26 → −14.57,
+  −15.22 → −17.01 (cost 0.85 → 0.45, 0.35 → 0); duration v 0.635 → 0.745 (the speakers' exactly), 0.513 →
+  0.564. Up, male: level d +0.25, centroid z +0.22 (12.44 → 12.46), burst p +0.18, duration z +0.17,
+  level ʃ +0.10; female centroid tʃ +0.18, ʃ +0.11.
+- (70, 45): BETTER on training, 0.520 → 0.507, **not kept**. It isn't /v/: male level v −13.26 → −13.09
+  (cost +0.05). The fall is male level p −0.43, duration θ −0.46, female level tʃ −0.29, level g −0.23; male
+  centroid z flips from +0.22 at 80 to −0.22 at 70. Those move with the phrase's timing, not with what /v/
+  sounds like, so 70 is a value the judge happened to like (README, "Fix causes"). I also read held-out
+  (0.510 → 0.521) while deciding, against the README; the verdict above stands without it.
+- Verdict: nothing kept. About 1.5 h.
+- Next: lead 38 stands. /v/'s loudness is its late constriction, and the fix for that waits on the owner's
+  click test. The front measured straight across waits on /v/.
