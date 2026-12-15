@@ -1505,7 +1505,7 @@ Largest costs first. Costs are the speakers' report, female / male where both.
 31. **/dʒ/'s closure itself** (from experiment 29). It reads 35 / 30 ms against 55 / 45, and after a vowel the first fifth reads −26 / −24 against −16 / −17, as if it sounded closed before MFA's start. Experiment 26's delay wasn't given to affricates, and /tʃ/ may want it too: stops land 13–27 ms early at the tip. After a liquid MFA reads 80 / 90 ms against 110 / 120, which looks like lead 21.
 32. **M level /p/ and F level /g/ are read across a gap** (from experiment 30). /p/'s tokens are bimodal (closure at −45 to −30, release at −18 to −12): nearly the same histogram reads −20.0 or −18.1, and its limit is −18.8. /g/'s 143 tokens move −0.2 dB and the judge reads −1.4. Whichever way the vowels move, one of them flips. Not a sound to chase. Note it before reading a break on them. Experiment 31: /g/ rises 1.76 dB paired against her vowels, and the judge reads +0.50. Experiment 32 reads M level /p/ 0 (paired +0.35 re vowels) and F level /g/ 1.75 (limit 2.10) with effort held.
 33. **/h/** (from experiment 30). The voice returns 40 ms after the span in every context (the folds' 35 ms ramp out after `t1`). After a pause MFA reads 130 ms where speakers read 70–75; after a consonant it's about right; after /ə/ it flips between 50–60 and 120–130, speakers' 90–110. And the flow: the fix gives 1.1 L/s, 0.67 before. The one measured value I found (Koenig et al. 2008, one man) is 0.2–0.33 L/s peak, his /h/ partly voiced. If that's typical, 0.33 cm² is too wide, and a voiced /h/ after a vowel is what men do. Check Klatt et al. 1968 first. Experiment 32's folds close 10 ms sooner, the two voices' mean excess, and the voice returns 30 ms after the span. Shut by the span's end reads 0.72 / 0.86 where speakers read 1.08 / 1.00, so that voice lag isn't simply a fault.
-34. **A third of /f/'s power is aspiration** (from experiment 30). With the fix, 2.3 dB of its level for 4.2 dB of constriction gain. Aspiration alone reads male −20.4 where men's whole /f/ reads −23.6, so no constriction gain can bring it down, and this may be lead 15's brightness. The glottis at /f/ reads 2.3 cmH₂O and a 21 m/s jet against the constriction's 4.0 and 25 m/s. Look at how wide /f/'s folds part (0.3) and what the glottal source does behind a narrow constriction.
+34. **A third of /f/'s power is aspiration** (from experiment 30). With the fix, 2.3 dB of its level for 4.2 dB of constriction gain. Aspiration alone reads male −20.4 where men's whole /f/ reads −23.6, so no constriction gain can bring it down, and this may be lead 15's brightness. The glottis at /f/ reads 2.3 cmH₂O and a 21 m/s jet against the constriction's 4.0 and 25 m/s. Look at how wide /f/'s folds part (0.3) and what the glottal source does behind a narrow constriction. **Probed after batch 3** ("/f/'s brightness", end of this log): in /f/'s middle the constriction source carries the level and the 4–8 kHz band; wider folds move aspiration about 1 dB.
 35. **Open quotient and pitch** (from experiment 31). Nothing in the source follows f0. Patel et al. 2026's area OQ: men 0.71 at 139 Hz, 0.88 at 223 Hz; women 0.93 at 231 Hz, 0.96 at 328 Hz. So at one f0 the sexes sit about 5 points apart, and much of the sex difference may be pitch, through thinner, stretched folds. A law on f0 would raise his too at high pitch and move her with the tune. Its area figures count a persistent gap as open, so they aren't this parameter's values. Lead 1 has the synth's H1−H2 rising with pitch where the singer's falls, so a rising OQ may make that worse. Not run.
 36. **Her closed-phase gap** (from experiment 31). The chink is one law with k², 0.0101 cm² on her and 0.0125 on him, so his is the bigger. Patel et al. 2026's gap index reads 0.07 women, 0.01 men at typical pitch, and Chen et al. 2013 (JASA 133, 1656) note gaps "especially in women". A body value for it would damp her tract and spend flow. Experiment 3 found larger chinks cost barely voiced notes, under a judge since changed. Now H1−H2 sits at the women's, so it'd show in the bands and in level. Not run.
 37. **Her vowels re-rank with the pulse** (from experiment 31). Paired, /ɑ/ −3.68 dB and /æ/ −0.70, from one open phase. My guess, untested: a null of the longer pulse's spectrum falling near H4 at 205 Hz, which is on /ɑ/'s F1. I didn't check her vowels' levels against the women's by vowel. If they've moved away, a fixed pulse shape cycle after cycle is what to look at.
@@ -2848,3 +2848,45 @@ the nonsense words were can't tell to a listener who speaks English only.
 Still open: lead 10's front-teeth area (4–6 cm² at the teeth for a held /s/, where a 1–3 mm incisor gap
 gives well under 1 cm²) and lead 11's 15–25 dB too much above 10 kHz in every fricative. Before /u/ the
 recognizer still hears /s/ as /ʃ/ in [usu].
+
+### /f/'s brightness: what makes it (probe only, nothing kept; leads 15 and 34)
+
+- **Why now.** Sung Mandarin 风 is heard as sheng, song or si in about half of the scramble test's
+  renders. Against THCHS-30's speakers (MFA alignments both sides) the Mandarin /f/ reads a 5.2 kHz
+  centroid, theirs 2.5. The training speakers' male /f/ here reads level −18.60 (men −23.64) and
+  spectrum cost 1.18 / 1.19 on main 78184b4.
+- **The probe**, male /ˈɑfɑ/ at 110 Hz, the /f/'s middle 60 %, dB re the vowel (0.1–8 kHz), each noise
+  source off in turn (`out/hill/e33/f_probe.rs`, gitignored):
+
+  | | level | .5–1k | 1–2k | 2–4k | 4–8k | 8–12k | centroid |
+  |---|---|---|---|---|---|---|---|
+  | all | −20.5 | −33.8 | −33.7 | −29.3 | −21.9 | −22.4 | 5014 Hz |
+  | no aspiration | −21.3 | −33.9 | −35.8 | −30.0 | −22.7 | −24.4 | 4986 |
+  | no constriction | −26.7 | −34.0 | −35.9 | −34.7 | −31.3 | −25.1 | 3630 |
+  | no noise | −30.2 | −34.2 | −39.7 | −44.3 | −46.6 | −49.8 | 1132 |
+
+  **Aspiration isn't the brightness.** It adds 0.8 dB to the level and under 1 dB to 4–8 kHz; the
+  constriction source carries it. Lead 34's third of the power was measured over all of /f/; here,
+  in its middle, the constriction dominates. Wider folds (0.3 → 0.4, 0.5) move the aspiration-only
+  level 0.7–1.2 dB: not a lever.
+- **What shapes it: the space in front of the contact.** At mid-/f/ the narrowest section (0.195 cm²)
+  sits at the incisor edge (s 15.48, teeth 15.61), and the lips run on 1.55 cm past it (lip_s 17.16),
+  widening 2.4 → 6.7 → 10.8 cm² (`out/hill/e33/f_area.rs`). The constriction source is low-passed at
+  2.6 kHz, two poles, so with the lips' radiation it should fall above that; it rises instead, 2–4 kHz
+  −29.3 to 4–8 kHz −21.9. A real /f/ has next to nothing in front of the lip–teeth contact, and a flat,
+  weak spectrum (Stevens 1998, ch. 8; Jongman, Wayland & Wong 2000).
+  - Opening those sections to at least 10 cm² (a probe switch in `HumanAirway::apply`, not a fix:
+    it toggles areas between control frames and makes sound of its own, −14.9 dB with every noise
+    source off) takes the centroid to 2.66 kHz. Less that floor, the noise gains 7 dB at 2–4 kHz and
+    loses nothing at 4–8: the /f/ comes out flatter and louder, not darker.
+  - Experiment 19's `LAB_FRONT_RAMP` (how far past the lip's edge the front reaches its depth) is
+    not the lever: 0.1 → 0.02 widens the 2.4 cm² neck to 4.7, keeps the centroid at 4.95 kHz and
+    adds 3 dB, which the male level term (already 5 dB loud) can't take.
+- **Not tried**, and why: a fix is the labiodental front itself, the upper lip as a roof over 1.5 cm
+  in front of the contact. That geometry is where experiments 18, 19 and 38 met
+  `an_f_does_not_click`, and it would have to drop the male /f/'s level by about 5 dB at the same
+  time. It's more than one run (README, "One experiment").
+- Verdict: nothing changed. The judges' baselines on main 78184b4: speakers 0.520 / 0.510, Whisper
+  26.16 % (training), bench `os=2` 19.3 %. The singer wasn't run. About 2 h.
+- Next: lead 15, as a geometry question. What sits in front of the contact at /f/, and how much of
+  the upper lip roofs it, needs an articulatory source (MRI or photographs of /f/) before a change.
