@@ -481,7 +481,7 @@ impl FrontEnd for Mandarin<'_> {
 pub struct Pinyin;
 
 /// A tone-marked vowel → (its letter, the tone).
-fn tone_mark(c: char) -> Option<(char, u8)> {
+pub(super) fn tone_mark(c: char) -> Option<(char, u8)> {
     const MARKS: [(&str, char); 6] = [("āáǎà", 'a'), ("ēéěè", 'e'), ("īíǐì", 'i'), ("ōóǒò", 'o'), ("ūúǔù", 'u'), ("ǖǘǚǜ", 'v')];
     MARKS.iter().find_map(|(m, b)| m.chars().position(|x| x == c).map(|k| (*b, k as u8 + 1)))
 }

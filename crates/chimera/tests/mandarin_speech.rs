@@ -76,11 +76,12 @@ fn the_four_tones_are_four_shapes() {
 #[test]
 fn sandhi_and_neutral_tones_reach_the_vowels() {
     // a third tone before a third is said as a second (nǐhǎo: ni2 hao3); xièxie's second is neutral
+    // (xièxie alone is one tone, too little to tell from another language's word)
     assert_eq!(tones("nǐhǎo"), [[2, 3]]);
-    assert_eq!(tones("xièxie"), [[4, 5]]);
+    assert_eq!(tones("xièxie nǐ"), [[4, 5, 3]]);
     // full tones are stressed, the neutral one is not (it is shorter)
-    let stress: Vec<Option<u8>> = phrases("xièxie").iter().flat_map(|p| p.segments.iter().filter(|s| s.pitch.is_some()).map(|s| s.stress)).collect();
-    assert_eq!(stress, [Some(1), Some(0)]);
+    let stress: Vec<Option<u8>> = phrases("xièxie nǐ").iter().flat_map(|p| p.segments.iter().filter(|s| s.pitch.is_some()).map(|s| s.stress)).collect();
+    assert_eq!(stress, [Some(1), Some(0), Some(1)]);
     // a syllable is a word: one word per syllable, and ？ makes a question
     let p = phrases("nǐhǎo ma5？");
     assert_eq!(p[0].words, ["nǐ", "hǎo", "ma5"]);
@@ -138,9 +139,9 @@ fn a_diphthong_at_a_phrase_end_still_ends_it() {
         let u = plan.segments.iter().find(|s| s.ipa == "ʊ̠").unwrap();
         (st(f0_at(&out, (a.t0 + a.t1) / 2.0)), st(f0_at(&out, u.t0 + 0.85 * (u.t1 - u.t0))))
     };
-    let (mid, end) = rhyme("hǎo.");
+    let (mid, end) = rhyme("nǐ hǎo.");
     assert!(end - mid > 3.0, "好。 {mid:.1} → {end:.1} st: no final rise");
-    let (qmid, _) = rhyme("hǎo?");
+    let (qmid, _) = rhyme("nǐ hǎo?");
     assert!(qmid - mid > 1.0, "好？ {qmid:.1} st against 好。 {mid:.1}: not raised");
 }
 
@@ -153,7 +154,7 @@ fn mandarin_vowel_durations_stay_out_of_the_shared_table() {
         assert!(chimera::phonetics::durations::inherent_ms(v).is_none(), "{v} leaked into the shared table");
         assert!(chimera::phonetics::durations::mandarin_inherent_ms(v).is_some(), "{v} missing");
     }
-    let de = phrases("dé");
+    let de = phrases("dé lì");
     let e = de[0].segments.iter().find(|s| s.ipa == "ɤ").unwrap();
     assert_eq!(e.inherent_ms, Some([190.0, 70.0]));
 }
@@ -194,11 +195,11 @@ fn voice_onset_after(text: &str, cons: &str) -> f64 {
 /// lips open. By this measure (a 20 ms window, so it reads late) it was 35 ms, as s's 40 still is.
 #[test]
 fn f_runs_into_its_vowel_with_no_h() {
-    for text in ["fā.", "fàn."] {
+    for text in ["fā mā.", "fàn mǎ."] {
         let f = voice_onset_after(text, "f");
         assert!(f < 0.0275, "{text}: the voice returns {:.1} ms after f", 1000.0 * f);
     }
-    assert!(voice_onset_after("sā.", "s") > 0.035, "s's voice onset moved");
+    assert!(voice_onset_after("sā mā.", "s") > 0.035, "s's voice onset moved");
 }
 
 /// `text` said by the male voice: the samples, and each planned segment's (ipa, t0, t1)
@@ -243,7 +244,7 @@ fn the_voice_runs_up_to_f() {
 fn english_inside_mandarin_is_english_speech() {
     let g2p = EnglishG2P::new();
     let english: Vec<String> = g2p.to_phrases("Better world 42.").iter().flat_map(|p| p.segments.iter().map(|s| s.ipa.clone())).collect();
-    let mixed = phrases("hǎo. Better world 42.");
+    let mixed = phrases("nǐ hǎo. Better world 42.");
     let said: Vec<String> = mixed[1].segments.iter().map(|s| s.ipa.clone()).collect();
     assert_eq!(said, english);
     assert_eq!(mixed[1].words, ["better", "world", "forty", "two"]);
@@ -275,7 +276,8 @@ fn a_phrase_ends_once_on_its_last_vowel() {
     let (q, s) = (tone_targets("hǎo ん?"), tone_targets("hǎo ん."));
     assert_eq!(q.len(), s.len());
     assert!(q.last().unwrap() > s.last().unwrap(), "the question raises hǎo: {q:?} vs {s:?}");
-    assert_eq!(pitch_of("hǎo?"), Some(tone_pitch(3, None, true)));
+    let last_pitch = |t: &str| phrases(t)[0].segments.iter().rev().find_map(|s| s.pitch.clone());
+    assert_eq!(last_pitch("nǐ hǎo?"), Some(tone_pitch(3, Some(2), true)));
     assert_eq!(pitch_of("hǎo hello?"), None);
     let intonations = |t: &str| phrases(t).iter().map(|p| p.intonation).collect::<Vec<_>>();
     assert_eq!(intonations("nǐ hǎo！？"), intonations("nǐ hǎo？！"));

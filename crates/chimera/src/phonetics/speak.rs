@@ -3,9 +3,12 @@
 //!
 //! - Han characters are Mandarin, always.
 //! - Latin words are the chosen language's (the chip: English, Turkish or Finnish), and so are
-//!   numbers. A phrase whose every Latin word parses as toned pinyin is a line of pinyin
-//!   ("nǐ hǎo", "Xī’ān", "ni3-hao3"), and those words are Mandarin; one other word ("Māori is
-//!   spoken", "He3 is light") keeps them all with the chip, so English prose stays English.
+//!   numbers, with the punctuation inside and around them ("1.923,5", "-3,05", "womens'"). A
+//!   sentence whose every Latin word parses as toned pinyin, with two tones written (marks or
+//!   numbers: "nǐ hǎo", "nǐhǎo", "Xī’ān", "ni3-hao3") or Han or kana beside it ("hǎo か"), is a
+//!   line of pinyin, and those words are Mandarin. One other word ("Māori is spoken", "He3 is
+//!   light") keeps them all with the chip, and so does one tone on its own ("Māori.", "élan.",
+//!   "He3 42", "Dé", "xièxie"): too little to tell, so English prose stays English.
 //! - Text with no Mandarin is read by the chip's own reader, whole, as it always was.
 //!
 //! In a line with Mandarin, the phrases are Mandarin's (split at Chinese and Latin punctuation),
@@ -14,7 +17,7 @@
 //! aspiration (`Segment::english`). A new script plugs in as another kind of run.
 
 use super::english::{EnglishG2P, Phrase, normalize_apostrophes};
-use super::mandarin::{MandarinLexicon, Pinyin, SpokenPhrase, is_han, is_phrase_punct};
+use super::mandarin::{MandarinLexicon, Pinyin, SpokenPhrase, is_han, is_phrase_punct, tone_mark};
 use super::syllables::{FrontEnd, Lang};
 use super::{Intonation, Segment, finnish, turkish};
 
@@ -64,11 +67,26 @@ fn is_number(cs: &[char], (a, b): (usize, usize)) -> bool {
     cs[a..b].iter().all(char::is_ascii_digit)
 }
 
-/// Whether a sentence is a line of pinyin: it has Latin words, and every one is toned pinyin.
+/// The tones written in a word: tone marks (precomposed or combining) and tone numbers.
+fn written_tones(word: &str) -> usize {
+    word.chars().filter(|&c| tone_mark(c).is_some() || matches!(c, '\u{300}' | '\u{301}' | '\u{304}' | '\u{30C}' | '1'..='5')).count()
+}
+
+/// Whether a sentence is a line of pinyin: every Latin word is toned pinyin, and it has two tones
+/// written, or a letter of another script (Han, kana) beside it. One toned-looking word on its own
+/// ("Māori.", "He3 42", "Dé") is too little to tell.
 fn is_pinyin_line(text: &str) -> bool {
     let cs: Vec<char> = text.chars().collect();
-    let mut words = latin_tokens(&cs).into_iter().filter(|&t| !is_number(&cs, t)).peekable();
-    words.peek().is_some() && words.all(|(a, b)| is_pinyin(&cs[a..b].iter().collect::<String>()))
+    let words: Vec<String> = latin_tokens(&cs).into_iter().filter(|&t| !is_number(&cs, t)).map(|(a, b)| cs[a..b].iter().collect()).collect();
+    let other_script = cs.iter().any(|&c| c.is_alphabetic() && !is_latin(c));
+    let enough = other_script || words.iter().map(|w| written_tones(w)).sum::<usize>() >= 2;
+    enough && !words.is_empty() && words.iter().all(|w| is_pinyin(w))
+}
+
+/// Punctuation and symbols (not CJK ones), which go with the run they touch: a Latin word's or
+/// number's ("-3,05", "womens'", "(hi)") to the chip's reader, the rest to Mandarin's.
+fn is_neutral(c: char) -> bool {
+    !(c.is_alphanumeric() || c.is_whitespace() || is_han(c) || matches!(c as u32, 0x3000..=0x303F | 0xFF00..=0xFFEF))
 }
 
 /// A phrase's text split into runs (its curly apostrophes already straight); `pinyin_line`: its
@@ -81,24 +99,32 @@ fn runs(text: &str, pinyin_line: bool) -> Vec<Run> {
         }
     }
     let cs: Vec<char> = text.chars().collect();
-    let tokens = latin_tokens(&cs);
-    let mut out: Vec<Run> = Vec::new();
-    let mut k = 0;
+    // each char's run: Some(true) the chip's, Some(false) Mandarin's, None not yet decided
+    let mut latin: Vec<Option<bool>> = cs.iter().map(|&c| (!is_neutral(c) && !c.is_whitespace()).then_some(false)).collect();
+    for t in latin_tokens(&cs) {
+        let l = is_number(&cs, t) || !pinyin_line;
+        latin[t.0..t.1].fill(Some(l));
+    }
+    // a stretch of punctuation goes to the chip's reader if a Latin word or number touches it
     let mut i = 0;
     while i < cs.len() {
-        if let Some(&t) = tokens.get(k).filter(|t| t.0 == i) {
-            push(&mut out, is_number(&cs, t) || !pinyin_line, &cs[t.0..t.1].iter().collect::<String>());
-            i = t.1;
-            k += 1;
-        } else if cs[i].is_whitespace() {
-            // a space belongs to the run it's in (it parts words; the readers skip it)
-            let latin = matches!(out.last(), Some(Run::Latin(_)));
-            push(&mut out, latin, &cs[i].to_string());
-            i += 1;
+        if latin[i].is_none() && is_neutral(cs[i]) {
+            let mut j = i;
+            while j < cs.len() && latin[j].is_none() && is_neutral(cs[j]) {
+                j += 1;
+            }
+            let touches = (i > 0 && latin[i - 1] == Some(true)) || latin.get(j).copied().flatten() == Some(true);
+            latin[i..j].fill(Some(touches));
+            i = j;
         } else {
-            push(&mut out, false, &cs[i].to_string());
             i += 1;
         }
+    }
+    let mut out: Vec<Run> = Vec::new();
+    for (c, l) in cs.iter().zip(latin) {
+        // a space belongs to the run it's in (it parts words; the readers skip it)
+        let l = l.unwrap_or(matches!(out.last(), Some(Run::Latin(_))));
+        push(&mut out, l, &c.to_string());
     }
     out
 }
@@ -110,8 +136,11 @@ fn phrases_of(text: &str) -> Vec<(String, String, bool)> {
     let mut parts: Vec<(String, String)> = Vec::new();
     let mut part = String::new();
     let mut delim = String::new();
-    for c in text.chars() {
-        if is_phrase_punct(c) {
+    let cs: Vec<char> = text.chars().collect();
+    for (i, &c) in cs.iter().enumerate() {
+        // a number's point or comma ("1.923,5", "3,05", "12:30") is part of the number
+        let in_number = matches!(c, '.' | ',' | ':') && i > 0 && cs[i - 1].is_ascii_digit() && cs.get(i + 1).is_some_and(char::is_ascii_digit);
+        if is_phrase_punct(c) && !in_number {
             delim.push(c);
         } else {
             if !delim.is_empty() {
@@ -221,5 +250,48 @@ mod tests {
         assert_eq!(kinds("merhaba 你好 nasılsın"), ["la:merhaba", "zh:你好", "la:nasılsın"]);
         assert_eq!(kinds("hyvää 你好 päivää"), ["la:hyvää", "zh:你好", "la:päivää"]);
         assert!(is_mandarin_text("hyvää 你好 päivää"));
+    }
+
+    /// The chip's text in a line with Mandarin, phrase by phrase.
+    fn latin_texts(text: &str) -> Vec<String> {
+        phrases_of(&normalize_apostrophes(text))
+            .into_iter()
+            .flat_map(|(p, _, line)| runs(&p, line))
+            .filter_map(|r| match r {
+                Run::Latin(t) => Some(t.trim().to_string()),
+                Run::Mandarin(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn latin_beside_han_keeps_its_punctuation() {
+        assert_eq!(latin_texts("你好 1.923,5"), ["1.923,5"]);
+        assert_eq!(latin_texts("你好 -3,05"), ["-3,05"]);
+        assert_eq!(latin_texts("你好，womens’ coats."), ["womens' coats"]);
+        assert_eq!(latin_texts("你好 12:30。"), ["12:30"]);
+        assert_eq!(latin_texts("你好(hi)再见"), ["(hi)"]);
+        // a number's point and comma don't end its phrase
+        assert_eq!(phrases_of("你好 1.923,5").len(), 1);
+    }
+
+    #[test]
+    fn latin_beside_han_reads_as_it_does_alone() {
+        // no lexicon: the Han is skipped, so the words said are the chip's alone
+        let (g2p, zh) = (EnglishG2P::default(), MandarinLexicon::default());
+        let words = |t: &str, l: Lang| -> Vec<String> { to_phrases(t, l, &g2p, &zh).into_iter().flat_map(|p| p.words).collect() };
+        for (han, alone, l) in [("你好 1.923,5", "1.923,5", Lang::Tr), ("你好 -3,05", "-3,05", Lang::Fi), ("你好，womens’ coats.", "womens’ coats.", Lang::En)] {
+            assert_eq!(words(han, l), words(alone, l), "{han}");
+        }
+    }
+
+    #[test]
+    fn a_lone_toned_looking_word_is_not_pinyin() {
+        for w in ["Māori.", "élan.", "He3.", "He3 42", "Dé", "ā", "Māori", "élan", "He3", "hǎo?", "xièxie"] {
+            assert!(!is_mandarin_text(w), "{w}");
+        }
+        for w in ["nǐ hǎo.", "nǐhǎo", "Xī’ān.", "ni3-hao3 42", "xiè xie5", "hǎo か?"] {
+            assert!(is_mandarin_text(w), "{w}");
+        }
     }
 }

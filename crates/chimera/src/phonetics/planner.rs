@@ -660,11 +660,12 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                 let end = t1 + 0.005 + s.vot.map_or(0.0, |v| v - FRICATIVE_VOICE_LAG);
                 // They open 15 ms before the constriction's span, which a front end that sets `vot` moves
                 // later by FRICATIVE_OPEN_DELAY: the voice then stops as the constriction forms, not
-                // while the tract is still open behind it (another [h]). Either way they are fully
-                // open by the consonant's end: a short one (a fast sung note) takes less of the delay,
-                // not the vowel after it
+                // while the tract is still open behind it (another [h]). A gesture is at full
+                // strength at its t0 and ramps in before it, so with the delay they are fully open by
+                // the consonant's end at the latest: a short one (a fast sung note) takes less of the
+                // delay, its folds opening over its last `ramp`, not peaking before it starts
                 let (ramp, early) = (0.03, t0 - 0.015);
-                let on = if s.vot.is_some() { js_min(early + FRICATIVE_OPEN_DELAY, t1 - ramp) } else { early };
+                let on = if s.vot.is_some() { js_min(early + FRICATIVE_OPEN_DELAY, t1) } else { early };
                 gestures.push(Gesture::new(on, js_max(js_max(t0 + 0.01, on + 0.01), end), ramp, 0.03, 6.0, one(ControlKey::ABDUCTION, 0.3)).label("voiceless"));
             }
         } else if def.ipa == "ð" && def.manner == Manner::Stop {
