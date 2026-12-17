@@ -6,6 +6,8 @@
  * same stand-in: a second file mocking the engine module would replace this one's mid-run.
  */
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { initEngine, WasmVoice } from "./harness.ts";
 import type { Gesture } from "../src/wasm/types.ts";
 const MALE = { female: 0, child: 0 };
@@ -195,6 +197,24 @@ describe("Sing mode, live keys", () => {
     expect(sing().lyrics).toBe("typed during the song");
   });
 
+  test("changing the accent while a tune plays stops it and reads the lyrics in the new accent", async () => {
+    voice = new WasmVoice(FS);
+    const sing = useSing.getState;
+    sing().setLang("es");
+    sing().setDialect("neutro");
+    sing().setLyrics("llave");
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʝ");
+    await playTune("joyful", MALE, () => Promise.resolve());
+    expect(sing().playing).toBe("joyful");
+    sing().setDialect("rioplatense");
+    expect(sing().playing).toBeNull();
+    expect(sing().syllables[0].onset[0].ipa).toBe("ʃ");
+    sing().setDialect("neutro");
+    sing().setLang("en");
+    sing().setTune("dreamy");
+    sing().setLyrics("Hello there");
+  });
+
   test("a run's hooks: no start for a run stopped while starting; a stop from anywhere is reported", async () => {
     // Video's clip lives in these: it once began recording for a start that had been cancelled
     voice = new WasmVoice(FS);
@@ -225,8 +245,17 @@ describe("Sing mode, live keys", () => {
     // #87's tunes menu left out the contributed demo songs ("Ночной ветер", Daisy Bell)
     const { DEMO_SONGS, MandarinLexicon } = await import("../src/wasm/engine.ts");
     const { TUNES } = await import("../src/song/tunes.ts");
-    // 送别 is in Han characters, read with the lexicon the page fetches (/data/mandarin.txt.gz)
-    await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
+    // 送别 is in Han characters, read with the lexicon the page fetches (/data/mandarin.txt.gz).
+    // Bun has no DecompressionStream, so serve the file already inflated as the page would receive
+    // it from a server that sends Content-Encoding: gzip. Put fetch back for the files after this one.
+    const realFetch = globalThis.fetch;
+    try {
+      const lexicon = gunzipSync(readFileSync(new URL("../public/data/mandarin.txt.gz", import.meta.url))).toString();
+      globalThis.fetch = (async () => new Response(lexicon)) as unknown as typeof fetch;
+      await new MandarinLexicon().load(new URL("../public/data/mandarin.txt.gz", import.meta.url).href);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
     const melodies = TUNES.map((t) => JSON.stringify(t.phrases.flat()));
     for (const d of DEMO_SONGS) expect(melodies).toContain(JSON.stringify(d.notes.map(([m, b]) => [m, b])));
     const songs = TUNES.filter((t) => t.lyrics !== undefined);

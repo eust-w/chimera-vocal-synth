@@ -2,7 +2,7 @@
 //! router (`syllables::lyrics_in`) gives each lyric word its front end.
 //!
 //! - Han characters are Mandarin, always.
-//! - Latin words are the chosen language's (the chip: English, Turkish or Finnish), and so are
+//! - Latin words are the chosen language's (the chip: English, Turkish, Spanish or Finnish), and so are
 //!   numbers, with the punctuation inside and around them ("1.923,5", "-3,05", "womens'"). A
 //!   sentence whose every Latin word parses as toned pinyin, with two tones written (marks or
 //!   numbers: "nǐ hǎo", "nǐhǎo", "Xī’ān", "ni3-hao3") or Han or kana beside it ("hǎo か"), is a
@@ -19,6 +19,7 @@
 use super::english::{EnglishG2P, Phrase, normalize_apostrophes};
 use super::mandarin::{MandarinLexicon, Pinyin, SpokenPhrase, is_han, is_phrase_punct, tone_mark};
 use super::syllables::{FrontEnd, Lang};
+use super::spanish::SpanishG2P;
 use super::{Intonation, Segment, finnish, turkish};
 
 /// A stretch of a phrase and the reader it goes to.
@@ -170,9 +171,10 @@ pub fn is_mandarin_text(text: &str) -> bool {
 }
 
 /// Latin words and numbers inside a line with Mandarin, read by the chip's reader.
-fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P) -> (Vec<Segment>, Vec<String>) {
+fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P) -> (Vec<Segment>, Vec<String>) {
     match lang {
         Lang::Tr => turkish::speak_words(text),
+        Lang::Es => es.speak_words(text),
         Lang::Fi => finnish::speak_words(text),
         Lang::En => {
             let (mut segs, said) = g2p.speak_words(text);
@@ -185,13 +187,14 @@ fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P) -> (Vec<Segment>, Vec<S
 }
 
 /// Text → phrases of speech segments, each run by its reader (see the module doc). `lang` is the
-/// chip, the reader of Latin words; `zh` is Mandarin's lexicon (empty: Han characters are skipped,
-/// pinyin still read).
-pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, zh: &MandarinLexicon) -> Vec<Phrase> {
+/// chip, the reader of Latin words (`es` reads Spanish, with its dialect); `zh` is Mandarin's lexicon
+/// (empty: Han characters are skipped, pinyin still read).
+pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh: &MandarinLexicon) -> Vec<Phrase> {
     if !is_mandarin_text(text) {
         return match lang {
             Lang::En => g2p.to_phrases(text),
             Lang::Tr => turkish::to_phrases(text),
+            Lang::Es => es.to_phrases(text),
             Lang::Fi => finnish::to_phrases(text),
         };
     }
@@ -201,7 +204,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, zh: &MandarinLexicon
         for run in runs(&part, pinyin_line) {
             match run {
                 Run::Latin(t) => {
-                    let (segs, said) = latin_words(&t, lang, g2p);
+                    let (segs, said) = latin_words(&t, lang, g2p, es);
                     phrase.other(segs, said);
                 }
                 Run::Mandarin(t) => phrase.mandarin(&t, g2p, zh),
@@ -279,7 +282,7 @@ mod tests {
     fn latin_beside_han_reads_as_it_does_alone() {
         // no lexicon: the Han is skipped, so the words said are the chip's alone
         let (g2p, zh) = (EnglishG2P::default(), MandarinLexicon::default());
-        let words = |t: &str, l: Lang| -> Vec<String> { to_phrases(t, l, &g2p, &zh).into_iter().flat_map(|p| p.words).collect() };
+        let words = |t: &str, l: Lang| -> Vec<String> { to_phrases(t, l, &g2p, &SpanishG2P::new(), &zh).into_iter().flat_map(|p| p.words).collect() };
         for (han, alone, l) in [("你好 1.923,5", "1.923,5", Lang::Tr), ("你好 -3,05", "-3,05", Lang::Fi), ("你好，womens’ coats.", "womens’ coats.", Lang::En)] {
             assert_eq!(words(han, l), words(alone, l), "{han}");
         }

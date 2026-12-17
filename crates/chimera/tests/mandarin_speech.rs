@@ -14,7 +14,7 @@ const FS: f64 = 48000.0;
 const BASE: f64 = 110.0;
 
 fn phrases(text: &str) -> Vec<Phrase> {
-    to_phrases(text, Lang::En, &EnglishG2P::new(), &MandarinLexicon::new())
+    to_phrases(text, Lang::En, &EnglishG2P::new(), &chimera::phonetics::spanish::SpanishG2P::new(), &MandarinLexicon::new())
 }
 
 /// The tone a syllable's pitch contour draws (`tone_pitch`), or None for an untoned segment

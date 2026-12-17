@@ -22,6 +22,15 @@ fn ipa(s: &[Segment]) -> String {
     s.iter().map(|x| x.ipa.as_str()).collect()
 }
 
+/// `Phrase` moved to `phonetics::Phrase`; the old `english::Phrase` path is re-exported so callers
+/// that named it keep compiling.
+#[test]
+fn the_english_phrase_path_still_names_the_shared_type() {
+    let old: Option<chimera::phonetics::english::Phrase> = None;
+    let shared: Option<chimera::phonetics::Phrase> = old;
+    assert!(shared.is_none());
+}
+
 #[test]
 fn dictionary_words_with_stress_and_allophones() {
     let p = &g2p().to_phrases("Hello world")[0];
@@ -44,6 +53,16 @@ fn numbers_are_spelled_out_and_unknown_words_fall_back_to_rules() {
     let p = &g2p().to_phrases("42")[0];
     assert_eq!(p.words, ["forty", "two"]);
     assert!(ipa(&letter_to_sound("zorblat")).chars().count() > 4);
+}
+
+#[test]
+fn english_decimal_does_not_create_or_remove_phrase_breaks() {
+    let phrases = g2p().to_phrases("It is 2.5 meters.");
+    assert_eq!(phrases.len(), 2, "{phrases:?}");
+    assert!(phrases[0].words.iter().any(|w| w == "two"), "{phrases:?}");
+    assert!(phrases[0].words.iter().all(|w| w != "five"), "{phrases:?}");
+    assert!(phrases[1].words.iter().any(|w| w == "five"), "{phrases:?}");
+    assert!(phrases[1].words.iter().all(|w| w != "two"), "{phrases:?}");
 }
 
 #[test]
