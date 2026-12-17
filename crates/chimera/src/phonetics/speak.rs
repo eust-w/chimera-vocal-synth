@@ -68,9 +68,17 @@ fn is_number(cs: &[char], (a, b): (usize, usize)) -> bool {
     cs[a..b].iter().all(char::is_ascii_digit)
 }
 
-/// The tones written in a word: tone marks (precomposed or combining) and tone numbers.
+/// The tones written in a word: tone marks (precomposed, upper or lower case, or combining) and tone
+/// numbers (0 and 5 for the neutral tone, as the parser takes them).
 fn written_tones(word: &str) -> usize {
-    word.chars().filter(|&c| tone_mark(c).is_some() || matches!(c, '\u{300}' | '\u{301}' | '\u{304}' | '\u{30C}' | '1'..='5')).count()
+    word.chars()
+        .filter(|&c| c.to_lowercase().any(|l| tone_mark(l).is_some()) || matches!(c, '\u{300}' | '\u{301}' | '\u{304}' | '\u{30C}' | '0'..='5'))
+        .count()
+}
+
+/// Kana, the other script that makes a toned word beside it pinyin (with Han).
+fn is_kana(c: char) -> bool {
+    matches!(c as u32, 0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF66..=0xFF9D)
 }
 
 /// Whether a sentence is a line of pinyin: every Latin word is toned pinyin, and it has two tones
@@ -79,7 +87,7 @@ fn written_tones(word: &str) -> usize {
 fn is_pinyin_line(text: &str) -> bool {
     let cs: Vec<char> = text.chars().collect();
     let words: Vec<String> = latin_tokens(&cs).into_iter().filter(|&t| !is_number(&cs, t)).map(|(a, b)| cs[a..b].iter().collect()).collect();
-    let other_script = cs.iter().any(|&c| c.is_alphabetic() && !is_latin(c));
+    let other_script = cs.iter().any(|&c| is_han(c) || is_kana(c));
     let enough = other_script || words.iter().map(|w| written_tones(w)).sum::<usize>() >= 2;
     enough && !words.is_empty() && words.iter().all(|w| is_pinyin(w))
 }
@@ -114,7 +122,10 @@ fn runs(text: &str, pinyin_line: bool) -> Vec<Run> {
             while j < cs.len() && latin[j].is_none() && is_neutral(cs[j]) {
                 j += 1;
             }
-            let touches = (i > 0 && latin[i - 1] == Some(true)) || latin.get(j).copied().flatten() == Some(true);
+            // the words on either side, past any spaces ("你好 − 3,05": the minus is the number's)
+            let before = cs[..i].iter().rposition(|c| !c.is_whitespace()).map(|k| latin[k]);
+            let after = cs[j..].iter().position(|c| !c.is_whitespace()).map(|k| latin[j + k]);
+            let touches = before == Some(Some(true)) || after == Some(Some(true));
             latin[i..j].fill(Some(touches));
             i = j;
         } else {
@@ -283,17 +294,24 @@ mod tests {
         // no lexicon: the Han is skipped, so the words said are the chip's alone
         let (g2p, zh) = (EnglishG2P::default(), MandarinLexicon::default());
         let words = |t: &str, l: Lang| -> Vec<String> { to_phrases(t, l, &g2p, &SpanishG2P::new(), &zh).into_iter().flat_map(|p| p.words).collect() };
-        for (han, alone, l) in [("你好 1.923,5", "1.923,5", Lang::Tr), ("你好 -3,05", "-3,05", Lang::Fi), ("你好，womens’ coats.", "womens’ coats.", Lang::En)] {
+        for (han, alone, l) in [
+            ("你好 1.923,5", "1.923,5", Lang::Tr),
+            ("你好 -3,05", "-3,05", Lang::Fi),
+            ("你好 − 3,05", "− 3,05", Lang::Fi),
+            ("你好，womens’ coats.", "womens’ coats.", Lang::En),
+            ("你好 ¿qué tal?", "¿qué tal?", Lang::Es),
+        ] {
             assert_eq!(words(han, l), words(alone, l), "{han}");
         }
     }
 
     #[test]
     fn a_lone_toned_looking_word_is_not_pinyin() {
-        for w in ["Māori.", "élan.", "He3.", "He3 42", "Dé", "ā", "Māori", "élan", "He3", "hǎo?", "xièxie"] {
+        // another script beside a toned word counts only if it is Han or kana
+        for w in ["Māori.", "élan.", "He3.", "He3 42", "Dé", "ā", "Māori", "élan", "He3", "hǎo?", "xièxie", "He3 мир", "hǎo مرحبا"] {
             assert!(!is_mandarin_text(w), "{w}");
         }
-        for w in ["nǐ hǎo.", "nǐhǎo", "Xī’ān.", "ni3-hao3 42", "xiè xie5", "hǎo か?"] {
+        for w in ["nǐ hǎo.", "nǐhǎo", "Xī’ān.", "ni3-hao3 42", "xiè xie5", "hǎo か?", "NǏ HǍO", "ni3 ma0"] {
             assert!(is_mandarin_text(w), "{w}");
         }
     }
