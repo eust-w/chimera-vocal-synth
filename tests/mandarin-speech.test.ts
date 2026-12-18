@@ -52,6 +52,10 @@ describe("Mandarin speech", () => {
     expect(isMandarinText("ni3 hao3")).toBe(true);
     expect(isMandarinText("Hello there, mp3 player 42.")).toBe(false);
     expect(isMandarinText("Māori, élan and He3.")).toBe(false);
+    // with another chip, Latin text is that language: "Sí, tú." is Spanish, not toned pinyin
+    expect(isMandarinText("Sí, tú.", "es")).toBe(false);
+    expect(isMandarinText("Sí, tú.", "en")).toBe(true);
+    expect(isMandarinText("nǐ hǎo 你好", "es")).toBe(true);
   });
 
   test("English and numbers inside a Mandarin line are English speech", () => {

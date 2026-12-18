@@ -200,8 +200,9 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
             apply_dialect(&mut es, req)?;
             to_json(&chimera::phonetics::speak::to_phrases(&arg::<String>(req, "text")?, arg::<Option<Lang>>(req, "lang")?.unwrap_or_default(), &st.g2p, &es, &st.mandarin))
         }
-        // whether Speak reads Mandarin in the text (Han characters, or a line of toned pinyin)
-        "zhText" => to_json(&chimera::phonetics::speak::is_mandarin_text(&arg::<String>(req, "text")?)),
+        // whether Speak reads Mandarin in the text with the chip `lang` (Han characters, or a line
+        // of toned pinyin)
+        "zhText" => to_json(&chimera::phonetics::speak::is_mandarin_text(&arg::<String>(req, "text")?, arg::<Option<Lang>>(req, "lang")?.unwrap_or_default())),
         // ---------------------------------------------------------------- creatures
         "creaturePreview" => {
             let id: String = arg(req, "id")?;

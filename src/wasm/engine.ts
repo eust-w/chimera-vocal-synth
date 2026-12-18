@@ -194,10 +194,11 @@ export function speakPhrases(text: string, lang: Lang = "en", dialect?: DialectP
   return call("speakPhrases", { text, lang, dialect });
 }
 
-/** Whether Speak reads Mandarin in `text`: a phrase with Han characters, or a line of toned pinyin
- *  (routed by script, as Sing reads lyrics; the language chips say what other Latin script is). */
-export function isMandarinText(text: string): boolean {
-  return call("zhText", { text });
+/** Whether Speak reads Mandarin in `text` with the chip `lang`: a phrase with Han characters, or a
+ *  line of toned pinyin (routed by script, as Sing reads lyrics; the language chips say what other
+ *  Latin script is, and only English lets pinyin stand without Han or kana beside it). */
+export function isMandarinText(text: string, lang: Lang = "en"): boolean {
+  return call("zhText", { text, lang });
 }
 
 // ------------------------------------------------------------------ planning

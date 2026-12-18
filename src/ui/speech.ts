@@ -114,7 +114,7 @@ export async function speakText(text: string, o: { ipa: boolean; lang?: Lang; di
   let mandarin = false;
   if (o.ipa) phrases = ipaToPhrases(text);
   else {
-    mandarin = isMandarinText(text);
+    mandarin = isMandarinText(text, lang);
     // the dictionary unavailable, the letter-to-sound rules still work; the lexicon unavailable,
     // Han characters aren't said
     await Promise.all([lang === "en" || mandarin ? g2p.load().catch(() => {}) : null, mandarin && hasHan(text) ? zh.load().catch(() => {}) : null]);
