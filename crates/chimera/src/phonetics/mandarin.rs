@@ -708,7 +708,7 @@ fn spoken_onglide(nucleus: &str) -> Option<(&'static str, &'static str)> {
 /// Phrase punctuation, Chinese and Latin: a phrase ends at a run of it, a question when the run
 /// has a ？ or ?.
 pub(super) fn is_phrase_punct(c: char) -> bool {
-    matches!(c, '。' | '！' | '？' | '，' | '、' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
+    matches!(c, '。' | '｡' | '！' | '？' | '，' | '、' | '､' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
 }
 
 /// Chao's five pitch levels (1 low .. 5 high) in semitones from the speaker's base pitch: level 1

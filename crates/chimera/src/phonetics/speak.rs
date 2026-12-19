@@ -145,9 +145,13 @@ fn runs(text: &str, pinyin_line: bool) -> Vec<Run> {
     out
 }
 
+/// The punctuation that ends a sentence, the half-width `｡` typed with half-width katakana included
+/// (Sing counts it too).
+const SENTENCE_END: [char; 8] = ['。', '｡', '！', '？', '.', '!', '?', '\n'];
+
 /// A text's phrases, the punctuation ending each (a run of punctuation ends its phrase as one: 你好！？
 /// and 你好？！ are both questions), and whether its sentence is a line of pinyin. A sentence ends
-/// at 。！？.!? or a new line; its commas only part its phrases ("Māori, élan and He3." is English).
+/// at 。｡！？.!? or a new line; its commas only part its phrases ("Māori, élan and He3." is English).
 fn phrases_of(text: &str, lang: Lang) -> Vec<(String, String, bool)> {
     let mut parts: Vec<(String, String)> = Vec::new();
     let mut part = String::new();
@@ -170,7 +174,7 @@ fn phrases_of(text: &str, lang: Lang) -> Vec<(String, String, bool)> {
     let mut sentence: Vec<(String, String)> = Vec::new();
     let n = parts.len();
     for (k, (part, delim)) in parts.into_iter().enumerate() {
-        let ends = k + 1 == n || delim.contains(['。', '！', '？', '.', '!', '?', '\n']);
+        let ends = k + 1 == n || delim.contains(SENTENCE_END);
         sentence.push((part, delim));
         if ends {
             let line = is_pinyin_line(&sentence.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(" "), lang);
@@ -227,7 +231,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
         }
         let Some((segments, words)) = phrase.finish() else { continue };
         let question = delim.contains(['？', '?']);
-        let pause = if delim.is_empty() || delim.contains(['。', '！', '？', '.', '!', '?', '\n']) { 0.35 } else { 0.18 };
+        let pause = if delim.is_empty() || delim.contains(SENTENCE_END) { 0.35 } else { 0.18 };
         let intonation = if question { Intonation::Question } else { Intonation::Statement };
         phrases.push(Phrase { segments, intonation, pause, words });
     }
@@ -318,6 +322,21 @@ mod tests {
         for w in ["nǐ hǎo.", "nǐhǎo", "Xī’ān.", "ni3-hao3 42", "xiè xie5", "hǎo か?", "NǏ HǍO", "ni3 ma0"] {
             assert!(is_mandarin_text(w, Lang::En), "{w}");
         }
+    }
+
+    #[test]
+    fn the_half_width_full_stop_ends_a_sentence() {
+        // "Sí｡ か" is a Spanish sentence and then a kana one, as "Sí。 か" is: the kana is not beside "Sí"
+        for t in ["Sí｡ か", "Sí。 か"] {
+            let phrases = phrases_of(t, Lang::Es);
+            assert_eq!(phrases.len(), 2, "{t}");
+            assert!(!phrases[0].2, "{t}");
+        }
+        // and it is a full stop's pause, the half-width comma a comma's
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        let pauses = |t: &str| -> Vec<f64> { to_phrases(t, Lang::En, &g2p, &es, &zh).iter().map(|p| p.pause).collect() };
+        assert_eq!(pauses("ni3｡ hao3"), pauses("ni3。 hao3"));
+        assert_eq!(pauses("ni3､ hao3"), pauses("ni3、 hao3"));
     }
 
     #[test]
