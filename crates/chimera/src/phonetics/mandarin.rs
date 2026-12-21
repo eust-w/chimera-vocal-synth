@@ -9,7 +9,7 @@
 //!   fourth tone is second and before the others fourth; a run of third tones keeps the last and
 //!   turns the others second (你好 ni2 hao3).
 //! - Pinyin → IPA on the inventory. Stops and affricates say their aspiration, which is what
-//!   Mandarin contrasts: b d g z zh j are unaspirated (p˭ t˭ k˭ ts˭ tʂ˭ tɕ˭), p t k c ch q aspirated.
+//!   Mandarin contrasts: b d g z zh j are unaspirated (p˭ t˭ k˭ ts˭ tʂ˭ tɕ̟˭), p t k c ch q aspirated.
 //! - Tones are read, not sung: a song follows its melody. They decide the sandhi above and the
 //!   neutral tone's reduced vowel, and wait for speech to be drawn as pitch.
 //!
@@ -181,7 +181,7 @@ fn coda_dur(ipa: &str) -> Option<f64> {
 /// to tell from sh.
 fn onset_dur(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
     match (ipa, aspirated) {
-        ("tɕ" | "tʂ" | "ts", Some(false)) => Some(0.08),
+        ("tɕ̟" | "tʂ" | "ts", Some(false)) => Some(0.08),
         ("n" | "m", _) => Some(0.09),
         ("f", _) => Some(0.13),
         _ => None,
@@ -223,7 +223,7 @@ fn voice_lag(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
     match (ipa, aspirated) {
         (_, Some(true)) => Some(MANDARIN_VOT),
         ("p" | "t" | "k", Some(false)) => Some(0.015),
-        ("tɕ" | "tʂ" | "ts", Some(false)) => Some(0.018),
+        ("tɕ̟" | "tʂ" | "ts", Some(false)) => Some(0.018),
         ("f", _) => Some(F_VOT),
         // h ([h] since it was [x]: its 27 ms kept, not measured again)
         ("h" | "ʂ", _) => Some(0.027),
@@ -248,9 +248,10 @@ fn initial(i: &str) -> Option<(&'static str, Option<bool>)> {
         // [h], not the citation [x]: before a u medial the lips closed on the velar constriction,
         // a silence then a release, and 花 话 火 黄 were heard as 瓜 挂 果 光 (h 21 % wrong, 6 % as [h])
         "h" => ("h", None),
-        "j" => ("tɕ", Some(false)),
-        "q" => ("tɕ", Some(true)),
-        "x" => ("ɕ", None),
+        // x, j and q have their own ɕ, further forward than Korean's and Japanese's (#221)
+        "j" => ("tɕ̟", Some(false)),
+        "q" => ("tɕ̟", Some(true)),
+        "x" => ("ɕ̟", None),
         "zh" => ("tʂ", Some(false)),
         "ch" => ("tʂ", Some(true)),
         "sh" => ("ʂ", None),

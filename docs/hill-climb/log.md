@@ -2877,9 +2877,7 @@ out (the three entries on `hill-f-aspiration`). The owner chose option (a) of #2
 The test still fails cede054^, on both measures and all four renders. Nothing in the engine changed;
 the /v/ timing and /f/ geometry changes go through their own A/B.
 
-## Between batches: Mandarin x (ɕ) tongue tip 5.5 mm forward (2026-12-08, kept)
-
-## Between batches: Mandarin x (ɕ) tongue tip 5.5 mm forward (2026-12-08, kept; pending native listening in Mandarin, Japanese and Korean)
+## Between batches: Mandarin x (ɕ̟) tongue tip 5.5 mm forward (2026-12-08, kept; Mandarin only since review)
 
 Mandarin x, and j and q, which release into it, hissed like sh: a male x's centroid was 3.5 kHz, sh's
 3.1, where Beijing speakers have x near s (Svantesson 1986, as averaged in Chang et al. 2013, "A Tale of
@@ -2887,9 +2885,10 @@ Five Fricatives": s 6.0, ɕ 5.4, ʂ 3.6 kHz). Heard as a thick tongue in Chinese
 
 - **Cause.** `ALVPAL_FRIC`'s tip target `TtX 5.85` put the narrowest section near sh's, so the cavity in
   front of it was nearly as long.
-- **The change.** `TtX 5.85 → 6.4`; the six ɕ/ʑ entries recalibrated (`chimera calibrate consonants`).
-  `ALVPAL_STOP` is unchanged. Japanese し ち じ ぢ and Korean 시 ㅈ ㅊ ㅉ use ɕ and move
-  with it.
+- **The change.** A Mandarin-only fricative `ɕ̟` (`ZH_ALVPAL_FRIC`, `TtX 6.4`) and affricate `tɕ̟`
+  releasing into it, after Finnish `l̪`; pinyin j, q, x map to them and the three `ɕ̟` entries are
+  calibrated (`chimera calibrate consonants`). `ɕ`, `ʑ`, `tɕ`, `dʑ` and `ALVPAL_STOP` are unchanged, so
+  Japanese し ち じ ぢ and Korean 시 ㅈ ㅊ ㅉ keep `TtX 5.85`. Mandarin's IPA output now reads `ɕ̟`.
 - **Judges.** None scores it: the speakers' judge has no ɕ, and the singer's and Whisper's sets render
   none. The check is `crates/chimera/tests/mandarin_sibilants.rs`, which fails on the old target.
 
@@ -2914,10 +2913,10 @@ How the numbers compare with the speakers': Svantesson measured 26.5 ms spectra 
 weighting; the test uses 40 ms linear bins from 1 to 11 kHz. So the values show the order (s above x
 above sh) and roughly where x sits, not a match to 5.4 kHz.
 
-**Pending native listening.** Japanese し じ ち ぢ and Korean 시 ㅈ ㅊ ㅉ reach the same targets and move with
-Mandarin x (male し and 시 onsets 3.7 → 4.8 kHz; じ release 3.9 → 5.2, as measured in review). English, Russian, Turkish and
-Finnish have no ɕ and are unchanged. No judge covers ɕ, so this is kept until a native listener in each
-of Mandarin, Japanese and Korean confirms it; revert `TtX` to 5.85 if one does not.
+**Japanese and Korean.** In review the first version moved them too (male し and 시 onsets 3.7 → 4.8 kHz),
+since all three shared `ɕ`. The owner asked for Mandarin only, so they stay on the old target until a native
+listener in each says otherwise; `crates/chimera/tests/mandarin_sibilants.rs` checks that only Mandarin
+uses `ɕ̟`.
 
 Not checked: a native listener, a Mandarin recognizer. sh stays below the 3.6 kHz average; Beijing
 retroflexes run low, and Russian ш ж share it.

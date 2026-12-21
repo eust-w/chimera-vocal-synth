@@ -4,7 +4,9 @@
 //! kHz. With its tongue tip at TtX 5.85, between sh's and s's, ɕ's narrowest point sat too far back
 //! and the cavity in front of it was too long: its centroid was 3.5 kHz (male) and 4.0 (female),
 //! next to sh's 2.9-3.1, so x hissed like sh, a thick-tongued Mandarin. At 6.4 it is 5.1 and 5.3.
-//! j and q release into ɕ, so their frication moves with it.
+//! j and q release into ɕ, so their frication moves with it. Mandarin has its own ɕ for this
+//! (ɕ̟, `tɕ̟`): Korean's 시 and 치 and Japanese し / じ / ち were heard as right with the tip at
+//! 5.85 (#221), so their ɕ stays there.
 use chimera::anatomy::human::{BODY_FEMALE, BODY_MALE, HumanBody};
 use chimera::phonetics::mandarin::pinyin_syllable;
 use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
@@ -50,7 +52,7 @@ fn x_is_between_s_and_sh_where_beijing_speakers_have_it() {
         // lower; it measured 4.78 kHz male and 5.18 female in xi1, 5.06 and 5.29 in xia1
         for (s_py, x_py, sh_py, floor) in [("sa1", "xia1", "sha1", 4800.0), ("si1", "xi1", "shi1", 4500.0)] {
             let s = centroid(s_py, "s", name, body);
-            let x = centroid(x_py, "ɕ", name, body);
+            let x = centroid(x_py, "ɕ̟", name, body);
             let sh = centroid(sh_py, "ʂ", name, body);
             println!("{name} {x_py}: s {s:.0}  ɕ {x:.0}  ʂ {sh:.0} Hz");
             // 5.4 kHz, men a little lower and women a little higher; it was 3.5 and 4.0
@@ -64,8 +66,8 @@ fn x_is_between_s_and_sh_where_beijing_speakers_have_it() {
 #[test]
 fn j_and_q_release_into_x_not_into_sh_or_s() {
     for (name, body) in [("male", BODY_MALE), ("female", BODY_FEMALE)] {
-        let q = centroid_at("qi1", "tɕ", name, body, true);
-        let j = centroid_at("ji1", "tɕ", name, body, true);
+        let q = centroid_at("qi1", "tɕ̟", name, body, true);
+        let j = centroid_at("ji1", "tɕ̟", name, body, true);
         let ch = centroid_at("chi1", "tʂ", name, body, true);
         // z and c release into s: 6.9-7.0 kHz male, 7.4 female
         let z = centroid_at("zi1", "ts", name, body, true);
@@ -77,4 +79,25 @@ fn j_and_q_release_into_x_not_into_sh_or_s() {
             assert!(z - v > 1000.0 && c - v > 1000.0, "{name}: {n}'s release {v:.0} Hz is too close to z's {z:.0} / c's {c:.0} Hz");
         }
     }
+}
+
+/// Only Mandarin's x, j and q move: Korean ㅅ before i and ㅈ, and Japanese し and ち, keep the ɕ
+/// they had, and IPA written with the advanced mark reads back as Mandarin's sounds.
+#[test]
+fn only_mandarin_has_the_forward_alveolo_palatal() {
+    use chimera::anatomy::human::ArticKey::TtX;
+    use chimera::phonetics::inventory::consonants;
+    use chimera::phonetics::ipa::tokenize_ipa;
+    let consonant = |ipa: &str| consonants().iter().find(|c| c.ipa == ipa);
+
+    assert_eq!(consonant("ɕ̟").unwrap().targets.get(TtX), Some(6.4));
+    assert_eq!(consonant("ɕ").unwrap().targets.get(TtX), Some(5.85));
+    assert_eq!(consonant("tɕ̟").unwrap().release, Some("ɕ̟"));
+    assert_eq!(consonant("tɕ").unwrap().release, Some("ɕ"));
+
+    let zh: Vec<String> = ["xi1", "ji1", "qi1"].iter().map(|p| pinyin_syllable(p, p).unwrap().onset.iter().map(|s| s.ipa.clone()).collect::<String>()).collect();
+    assert_eq!(zh, ["ɕ̟", "tɕ̟", "tɕ̟"]);
+
+    let ipa: Vec<String> = tokenize_ipa("ɕ̟i tɕ̟˭i tɕ̟ʰi ɕi tɕi").into_iter().map(|s| s.ipa).filter(|s| s != "i").collect();
+    assert_eq!(ipa, ["ɕ̟", "tɕ̟", "tɕ̟", "ɕ", "tɕ"]);
 }

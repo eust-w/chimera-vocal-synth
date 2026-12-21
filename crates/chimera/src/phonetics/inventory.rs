@@ -144,7 +144,10 @@ const PAL_STOP: Tg = &[(TbX, 3.75), (TbY, 8.45)];
 const VEL_STOP: Tg = &[(TbX, 2.3), (TbY, 8.35), (Jaw, 0.7)];
 const UVU_STOP: Tg = &[(TbX, 1.55), (TbY, 7.6)];
 const NONE: Tg = &[];
-const ALVPAL_FRIC: Tg = &[(TtX, 6.4), (TtY, 9.5), (TbX, 3.6), (TbY, 7.75), (Jaw, 0.3), (LipProt, 0.0), (LipWidth, 0.7)];
+const ALVPAL_FRIC: Tg = &[(TtX, 5.85), (TtY, 9.5), (TbX, 3.6), (TbY, 7.75), (Jaw, 0.3), (LipProt, 0.0), (LipWidth, 0.7)];
+/// Mandarin's x (and the release of j, q): the tip 5.5 mm further forward than Korean's and
+/// Japanese's ɕ, where a native check found them right (#221). Written ɕ̟, advanced.
+const ZH_ALVPAL_FRIC: Tg = &[(TtX, 6.4), (TtY, 9.5), (TbX, 3.6), (TbY, 7.75), (Jaw, 0.3), (LipProt, 0.0), (LipWidth, 0.7)];
 const ALVPAL_STOP: Tg = &[(TtX, 5.85), (TtY, 10.0), (TbX, 3.6), (TbY, 8.1), (LipProt, 0.0), (LipWidth, 0.7)];
 
 const TIP_CURL: &[ArticKey] = &[TtX, TtY, TtCurl];
@@ -216,6 +219,8 @@ fn base() -> Vec<PhonemeDef> {
         c("ɕ", "voiceless alveolo-palatal fricative", M::Fricative, Voiceless, "alveolo-palatal", t(ALVPAL_FRIC), &[TtX, TtY, TbX, TbY, Jaw, LipProt, LipWidth], 0.12).cal(0.17, TtY),
         c("ʑ", "voiced alveolo-palatal fricative", M::Fricative, Voiced, "alveolo-palatal", t(ALVPAL_FRIC), &[TtX, TtY, TbX, TbY, Jaw, LipProt, LipWidth], 0.09).cal(0.19, TtY),
         c("tɕ", "voiceless alveolo-palatal affricate", M::Affricate, Voiceless, "alveolo-palatal", t(ALVPAL_STOP), &[TtX, TtY, TbX, TbY, LipProt, LipWidth], 0.14).rel("ɕ"),
+        c("ɕ̟", "voiceless advanced alveolo-palatal fricative", M::Fricative, Voiceless, "alveolo-palatal", t(ZH_ALVPAL_FRIC), &[TtX, TtY, TbX, TbY, Jaw, LipProt, LipWidth], 0.12).cal(0.17, TtY),
+        c("tɕ̟", "voiceless advanced alveolo-palatal affricate", M::Affricate, Voiceless, "alveolo-palatal", t(ALVPAL_STOP), &[TtX, TtY, TbX, TbY, LipProt, LipWidth], 0.14).rel("ɕ̟"),
         c("dʑ", "voiced alveolo-palatal affricate", M::Affricate, Voiced, "alveolo-palatal", t(ALVPAL_STOP), &[TtX, TtY, TbX, TbY, LipProt, LipWidth], 0.12).rel("ʑ"),
         c("tʂ", "voiceless retroflex affricate", M::Affricate, Voiceless, "retroflex", t(RETRO_STOP), TIP_CURL, 0.14).rel("ʂ"),
         c("dʐ", "voiced retroflex affricate", M::Affricate, Voiced, "retroflex", t(RETRO_STOP), TIP_CURL, 0.12).rel("ʐ"),

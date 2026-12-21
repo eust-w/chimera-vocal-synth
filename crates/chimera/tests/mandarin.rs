@@ -40,9 +40,9 @@ fn readings_by_longest_phrase_then_tone_sandhi() {
 #[test]
 fn pinyin_becomes_ipa_with_aspiration_said() {
     let all: Vec<String> = syls("跑不吃学绿的爱").iter().map(ipa).collect();
-    // p aspirated, b unaspirated; ch aspirated before an apical vowel; xue = ɕ ɥ ɛ; lü; neutral de; ai
+    // p aspirated, b unaspirated; ch aspirated before an apical vowel; xue = ɕ̟ ɥ ɛ; lü; neutral de; ai
     // apical ʅ after ch; xue's glide sings inside the vowel (yɛ); 爱 starts with a glottal catch
-    assert_eq!(all, ["pʰaʊ̠", "p˭u̠", "tʂʰʅ", "ɕyɛ", "ly", "t˭ə", "ʔaɪ"]);
+    assert_eq!(all, ["pʰaʊ̠", "p˭u̠", "tʂʰʅ", "ɕ̟yɛ", "ly", "t˭ə", "ʔaɪ"]);
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn pinyin_with_tones_is_mandarin_and_without_is_english() {
     let text: Vec<&str> = t.iter().map(|x| x.0.as_str()).collect();
     assert_eq!(text, ["nǐ", "hǎo", "xiè", "xie", "ni3", "hao3", "de5", "Xī", "ān", "nǚ"]); // capitals kept
     let ipa: Vec<&str> = t.iter().map(|x| x.1.as_str()).collect();
-    assert_eq!(ipa, ["ni", "haʊ̠", "ɕiɛ", "ɕiɛ", "ni", "haʊ̠", "t˭ə", "ɕi", "ʔan", "ny"]);
+    assert_eq!(ipa, ["ni", "haʊ̠", "ɕ̟iɛ", "ɕ̟iɛ", "ni", "haʊ̠", "t˭ə", "ɕ̟i", "ʔan", "ny"]);
     // the tones make it pinyin; none of them bends the pitch (a song sings its melody)
     assert!(t.iter().all(|x| x.2 == 0));
     // English: no tones, not pinyin. A word pinyin declines reads as it would without pinyin
@@ -231,5 +231,5 @@ fn the_demo_song_reads_one_syllable_per_note() {
     let sung: Vec<String> = s.iter().filter(|x| x.melisma != Some(true)).map(ipa).collect();
     assert_eq!(sung[0], "tʂʰɑŋ");
     let at = |c: &str| ipa(s.iter().find(|x| x.text == c).unwrap());
-    assert_eq!((at("涯"), at("角"), at("落")), ("ia".into(), "tɕ˭iaʊ̠".into(), "lu̠ɔ".into()));
+    assert_eq!((at("涯"), at("角"), at("落")), ("ia".into(), "tɕ̟˭iaʊ̠".into(), "lu̠ɔ".into()));
 }
