@@ -88,6 +88,7 @@ fn only_mandarin_has_the_forward_alveolo_palatal() {
     use chimera::anatomy::human::ArticKey::TtX;
     use chimera::phonetics::inventory::consonants;
     use chimera::phonetics::ipa::tokenize_ipa;
+    use chimera::phonetics::{Syllable, japanese, korean};
     let consonant = |ipa: &str| consonants().iter().find(|c| c.ipa == ipa);
 
     assert_eq!(consonant("ɕ̟").unwrap().targets.get(TtX), Some(6.4));
@@ -97,6 +98,13 @@ fn only_mandarin_has_the_forward_alveolo_palatal() {
 
     let zh: Vec<String> = ["xi1", "ji1", "qi1"].iter().map(|p| pinyin_syllable(p, p).unwrap().onset.iter().map(|s| s.ipa.clone()).collect::<String>()).collect();
     assert_eq!(zh, ["ɕ̟", "tɕ̟", "tɕ̟"]);
+
+    // し じ ち and 시 지 치 through their own front ends
+    let onset = |syls: Vec<Syllable>| syls[0].onset.iter().map(|s| s.ipa.clone()).collect::<String>();
+    let ja: Vec<String> = ["し", "じ", "ち"].iter().map(|w| onset(japanese::word_syllables(w))).collect();
+    assert_eq!(ja, ["ɕ", "dʑ", "tɕ"]);
+    let ko: Vec<String> = ["시", "지", "치"].iter().map(|w| onset(korean::word_syllables(w))).collect();
+    assert_eq!(ko, ["ɕ", "tɕ", "tɕ"]);
 
     let ipa: Vec<String> = tokenize_ipa("ɕ̟i tɕ̟˭i tɕ̟ʰi ɕi tɕi").into_iter().map(|s| s.ipa).filter(|s| s != "i").collect();
     assert_eq!(ipa, ["ɕ̟", "tɕ̟", "tɕ̟", "ɕ", "tɕ"]);
